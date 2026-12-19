@@ -22,7 +22,7 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:2px;position:
 button.on{background:var(--on);color:var(--onInk)}
 button.on+button.on{border-left-color:var(--paper)}
 button:disabled{opacity:.5;cursor:default}
-#msg{flex:1 1 220px;min-width:0}
+#msg{flex:1 1 120px;min-width:0;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 #msg.bad,.lost{color:var(--bad);font-weight:700}
 .ok{color:var(--ok)}
 #camfig,#mapbox,#view{position:relative;background:var(--paper);overflow:hidden}
@@ -181,7 +181,7 @@ function show(){
   $('auto').classList.toggle('on',st.auto);$('pause').classList.toggle('on',st.paused);
   $('pause').textContent=st.paused?'Resume':'Pause';
   $('finish').disabled=st.phase===1;
-  if(savedSeen!==null&&st.saved>savedSeen){note='Saved '+st.out+'/twin_points.ply';noteUntil=Date.now()+6000}
+  if(savedSeen!==null&&st.saved>savedSeen){note='Saved '+st.out.split('/').slice(-3).join('/')+'/twin_points.ply';noteUntil=Date.now()+6000}
   savedSeen=st.saved;
   let m='',bad=false;
   if(st.error){m=st.error;bad=true}
