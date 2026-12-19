@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="icon" href="data:,">
-<title>Karstos live mapping</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='100 98 200 200'%3E%3Cpath fill='%2315171a' d='M100 98h200v200H100z'/%3E%3Cpath fill='%23eceeec' d='M129.600 113h8.800v40.300h66v8.700h-66v31.500h66v8.800h-66v31.300h66v8.700h-66v40.700h-8.800z'/%3E%3Cpath fill='none' stroke='%23eceeec' stroke-width='8.2' d='M268.400 113.500 199 198l69.700 84.500'/%3E%3Cpath fill='%23ff5a1f' d='M156 168.500h36.700v23H156z'/%3E%3C/svg%3E">
+<title>Karstos Robotics: live mapping</title>
 <style>
 /* Shared structure. Below 900px every design is one scrolling column. */
 *{box-sizing:border-box}
@@ -25,9 +25,6 @@ button:disabled{opacity:.5;cursor:default}
 #msg{flex:1 1 220px;min-width:0}
 #msg.bad,.lost{color:var(--bad);font-weight:700}
 .ok{color:var(--ok)}
-#picker{font-size:13px;align-items:center}
-#picker span{margin-right:8px}
-#picker button{padding:4px 9px}
 #camfig,#mapbox,#view{position:relative;background:var(--paper);overflow:hidden}
 #camfig h2,#mapbox h2{padding:8px 12px}
 #cam{display:block;width:100%;aspect-ratio:4/3;object-fit:cover}
@@ -50,28 +47,18 @@ button:disabled{opacity:.5;cursor:default}
 #done{position:absolute;left:12px;top:12px;max-width:min(620px,calc(100% - 24px));max-height:80%;overflow:auto;padding:16px;background:var(--paper);border:1.5px solid var(--edge);z-index:2}
 #done pre{font:13px/1.45 ui-monospace,Menlo,monospace;white-space:pre-wrap;margin:0 0 12px}
 
-/* 2 Warehouse: concrete, safety green, sign-sized numbers */
-[data-design="2"]{--font:"Helvetica Neue",Helvetica,Arial,sans-serif;--bg:#c4c8c4;--paper:#dde0dc;--ink:#17201b;--soft:#48544c;--edge:#17201b;--hover:#f1f3f0;--on:#f6c700;--onInk:#17201b;--focus:#0057b8;--ok:#00583f;--bad:#a81c0c;--cctv:#0057b8}
-[data-design="2"] header{background:#00583f;color:#fff}
-[data-design="2"] header button{border-color:#00583f;margin-left:0;font-weight:700}
-[data-design="2"] h1{font-size:28px;font-weight:800;letter-spacing:-.02em}
-[data-design="2"] #msg.bad{color:#ffd84a}
-[data-design="2"] #stats dd{font-weight:800;letter-spacing:-.03em;font-size:30px;line-height:1.1}
-
-/* 3 Phone first: the camera is the screen, maps are insets */
-[data-design="3"]{--font:"Gill Sans","Gill Sans MT",Calibri,sans-serif;--bg:#fff;--paper:#fff;--ink:#1c1c28;--soft:#5b5b6b;--edge:#1c1c28;--hover:#ebe9f7;--on:#3a2fb0;--onInk:#fff;--focus:#e0007a;--ok:#3a2fb0;--bad:#c4004f;--cctv:#a3005c}
-[data-design="3"] body{font-size:16px}
-[data-design="3"] #stats dd{font-size:18px;font-weight:600}
-
-/* 4 Common ground: the signage and numbers of 2, the big camera and white space of 3 */
-[data-design="4"]{--font:"Helvetica Neue",Helvetica,Arial,sans-serif;--bg:#00583f;--paper:#fff;--ink:#17201b;--soft:#4c5851;--edge:#17201b;--hover:#e6efe9;--on:#f6c700;--onInk:#17201b;--focus:#0057b8;--ok:#00583f;--bad:#b3200e;--cctv:#0057b8}
-[data-design="4"] header{color:#fff}
-[data-design="4"] header button{border-color:#00583f;margin-left:0;font-weight:700}
-[data-design="4"] h1{font-size:28px;font-weight:800;letter-spacing:-.02em}
-[data-design="4"] #msg.bad{color:#ffd84a}
-[data-design="4"] #stats{align-items:end}
-[data-design="4"] #stats dd{font-size:20px;font-weight:700}
-[data-design="4"] #stats .main dd{font-size:34px;font-weight:800;letter-spacing:-.03em;line-height:1.05}
+/* Warehouse signage: green and yellow, sign-sized numbers, white working areas */
+:root{--font:"Helvetica Neue",Helvetica,Arial,sans-serif;--bg:#00583f;--paper:#fff;--ink:#17201b;--soft:#4c5851;--edge:#17201b;--hover:#e6efe9;--on:#f6c700;--onInk:#17201b;--focus:#0057b8;--ok:#00583f;--bad:#b3200e;--cctv:#0057b8}
+header{color:#fff}
+header button{border-color:#00583f;margin-left:0;font-weight:700}
+header{padding:0 14px 0 0}
+h1{display:flex;align-items:center;gap:12px;font-size:24px;font-weight:400;letter-spacing:-.01em;white-space:nowrap}
+h1 span{font-weight:800}h1 b{font-weight:400}
+h1 svg{width:62px;height:62px;display:block}
+#msg.bad{color:#ffd84a}
+#stats{align-items:end}
+#stats dd{font-size:20px;font-weight:700}
+#stats .main dd{font-size:34px;font-weight:800;letter-spacing:-.03em;line-height:1.05}
 
 @media(min-width:900px){
   body{height:100vh;overflow:hidden;display:grid}
@@ -80,51 +67,31 @@ button:disabled{opacity:.5;cursor:default}
   #camfig{grid-area:cam}#stats{grid-area:stats}#mapbox{grid-area:map;height:auto;min-height:0}#view{grid-area:view;height:auto;min-height:0}
 
 
-  [data-design="2"] body{gap:6px;grid-template:"head head" auto "stats stats" auto "view map" minmax(0,1fr) "view cam" auto/minmax(0,1fr) clamp(300px,31vw,480px)}
-  [data-design="2"] #stats{display:grid;grid-template-columns:1.8fr repeat(6,1fr);background:none;padding:10px 14px 6px}
-  [data-design="2"] #stats dd{font-size:clamp(22px,2.6vw,40px)}
-  [data-design="2"] #camfig h2{position:absolute;z-index:1;background:var(--paper)}
-  [data-design="2"] #cam{aspect-ratio:16/10}
 
-  [data-design="4"] body{gap:4px;grid-template:"head head" auto "stats stats" auto "cam view" minmax(0,1.35fr) "cam map" minmax(0,1fr)/minmax(0,1.45fr) minmax(0,1fr)}
-  [data-design="4"] .over{grid-template:"head head" auto "stats stats" auto "view cam" minmax(0,1.1fr) "view map" minmax(0,1fr)/minmax(0,2fr) minmax(0,1fr)}
-  [data-design="4"] #stats{display:grid;grid-template-columns:1.25fr 1.35fr 1.35fr 1.2fr 1fr 1fr 1fr;padding:10px 14px 9px}
-  [data-design="4"] #stats .main dd{font-size:clamp(26px,3.2vw,48px)}
-  [data-design="4"] #camfig{min-height:0}
-  [data-design="4"] #camfig h2{position:absolute;z-index:1;background:var(--paper)}
-  [data-design="4"] #cam{height:100%;aspect-ratio:auto}
+  body{gap:4px;grid-template:"head head" auto "stats stats" auto "view cam" minmax(0,1.1fr) "view map" minmax(0,1fr)/minmax(0,2fr) minmax(0,1fr)}
+  #stats{display:grid;grid-template-columns:1.25fr 1.35fr 1.35fr 1.2fr 1fr 1fr 1fr;padding:10px 14px 9px}
+  #stats .main dd{font-size:clamp(26px,3.2vw,48px)}
+  #camfig{min-height:0}
+  #camfig h2{position:absolute;z-index:1;background:var(--paper)}
+  #cam{height:100%;aspect-ratio:auto}
 
-  [data-design="3"] body{display:block;position:relative}
-  [data-design="3"] #camfig{position:absolute;inset:56px 42vw 74px 0}
-  [data-design="3"] #camfig h2{display:none}
-  [data-design="3"] #cam{height:100%;aspect-ratio:auto}
-  [data-design="3"] #stats{position:absolute;inset:0 0 auto;height:56px;z-index:3;flex-wrap:nowrap;justify-content:space-between;align-items:center;padding:0 20px}
-  [data-design="3"] #stats dt{font-size:12.5px}
-  [data-design="3"] #view{position:absolute;z-index:1;right:0;top:56px;width:42vw;height:calc(100vh - 130px)}
-  [data-design="3"] #mapbox{position:absolute;z-index:2;left:20px;bottom:94px;width:24vw;height:34vh}
-  [data-design="3"] header{position:absolute;z-index:3;inset:auto 0 0;height:74px;background:var(--paper)}
-  [data-design="3"] .over #view{inset:56px 0 74px 0;width:auto;height:auto;z-index:0}
-  [data-design="3"] .over #camfig{z-index:2;inset:76px auto auto 20px;width:24vw;height:18vw;outline:2px solid var(--ink)}
-  [data-design="3"] .over #mapbox{outline:2px solid var(--ink)}
-  [data-design="3"] #help{display:none}
 }
-@media(min-width:900px) and (max-width:1180px){button{padding:6px 9px}header{gap:8px 10px}#picker span{display:none}[data-design] #stats dt{font-size:12px}[data-design="2"] #stats dd{font-size:20px}[data-design="3"] #stats dd{font-size:15px}[data-design="4"] #stats dd{font-size:17px}}
+@media(min-width:900px) and (max-width:1180px){button{padding:6px 9px}header{gap:8px 10px}#stats dt{font-size:12px}#stats dd{font-size:17px}}
 </style>
 </head>
 <body>
 <header>
-  <h1>Karstos</h1>
+  <h1><svg viewBox="100 98 200 200" aria-hidden="true"><path fill="#15171a" d="M100 98h200v200H100z"/><path fill="#eceeec" d="M129.6 113h8.8v40.3h66v8.7h-66v31.5h66v8.8h-66v31.3h66v8.7h-66v40.7h-8.8z"/><path fill="none" stroke="#eceeec" stroke-width="8.2" d="M268.4 113.5 199 198l69.7 84.5"/><path fill="#ff5a1f" d="M156 168.5h36.7v23H156z"/></svg><span>Karstos <b>Robotics</b></span></h1>
   <div class="set"><button id="auto">Autopilot</button><button id="pause">Pause</button></div>
   <div class="set"><button id="save">Save PLY</button><button id="finish">Finish</button><button id="reset">Reset</button></div>
   <span id="msg" role="status"></span>
-  <div class="set" id="picker"><span>Design</span><button>2</button><button>3</button><button>4</button></div>
 </header>
 <aside>
   <div id="camfig"><h2>Phone camera</h2><img id="cam" alt="Simulated phone camera view. Green dots are points already in the map."></div>
   <dl id="stats">
     <div><dt>Tracking</dt><dd id="track">starting</dd></div>
     <div class="main"><dt title="Measured against the simulator">Rack faces seen</dt><dd id="racks">0%</dd></div>
-    <div class="main"><dt>3D points</dt><dd id="pts">0</dd></div>
+    <div class="main"><dt id="ptsName">3D points</dt><dd id="pts">0</dd></div>
     <div class="main"><dt title="Measured against the simulator">Position error</dt><dd id="ate">–</dd></div>
     <div><dt>Keyframes in map</dt><dd id="kf">0</dd></div>
     <div><dt>Floor area seen</dt><dd id="area">0 m²</dd></div>
@@ -134,7 +101,7 @@ button:disabled{opacity:.5;cursor:default}
 </aside>
 <main id="view">
   <canvas id="gl"></canvas>
-  <div id="tools" class="set"><button id="follow" class="on">Follow phone</button><button id="top">Top view</button><button id="over" title="Show the building, the fixed cameras and where the phone took its pictures">Warehouse view</button></div>
+  <div id="tools" class="set"><button id="clean" title="Leave points out of the view and the PLY that are too uncertain or stand alone">Hide outliers</button><button id="follow" class="on">Follow phone</button><button id="top">Top view</button><button id="over" title="Show the building, the fixed cameras and where the phone took its pictures">Warehouse view</button></div>
   <div id="labels" hidden></div>
   <div id="cctv" hidden><h2 id="cctvName"></h2><img id="cctvImg" alt="Live view of the selected fixed camera"></div>
   <div id="done" hidden><pre></pre><button id="closeDone">Close</button></div>
@@ -142,27 +109,13 @@ button:disabled{opacity:.5;cursor:default}
 </main>
 <script>
 const $=id=>document.getElementById(id);
-
-// ---- designs under review: colors the canvases need; everything else is in the stylesheet
-// cells: unknown, open, open and seen, solid, solid and scanned
-const DESIGNS={
-  2:{clear:'#dde0dc',gain:.74,cells:['#dde0dc','#eceeea','#ffffff','#8b9690','#00583f'],path:'#17201b',frames:'#7b8a81',phone:'#a81c0c',goal:'#0057b8',lost:'#a81c0c',wall:'#17201b',rack:'#8f9a93',cctv:'#0057b8',cctvOff:'#7a9fc6',rim:'#ffffff'},
-  4:{clear:'#ffffff',gain:.8,cells:['#ffffff','#e3ebe6','#cfe0d7','#8d9c94','#00583f'],path:'#17201b',frames:'#86a597',phone:'#b3200e',goal:'#0057b8',lost:'#b3200e',wall:'#17201b',rack:'#a9b3ad',cctv:'#0057b8',cctvOff:'#8fb0d2',rim:'#ffffff'},
-  3:{clear:'#ffffff',gain:.82,cells:['#ffffff','#f0eff8','#dedbf3','#a29cc9','#3a2fb0'],path:'#e0007a',frames:'#eaa3c8',phone:'#1c1c28',goal:'#e0007a',lost:'#c4004f',wall:'#1c1c28',rack:'#b5b3c4',cctv:'#a3005c',cctvOff:'#d08fb3',rim:'#ffffff'}};
-const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)),gl3=h=>rgb(h).map(v=>v/255);
-let D;
-function setDesign(n){
-  if(!DESIGNS[n])n=4;
-  D=DESIGNS[n];document.documentElement.dataset.design=n;
-  try{localStorage.design2=n}catch{}
-  [...$('picker').querySelectorAll('button')].forEach((b,i)=>b.classList.toggle('on',b.textContent==n));
-}
-let saved;try{saved=localStorage.design2}catch{}
-setDesign(new URLSearchParams(location.search).get('design')||saved||4);
-[...$('picker').querySelectorAll('button')].forEach((b,i)=>b.onclick=()=>{b.blur();setDesign(b.textContent);if(st)drawMap()});
-
 const post=u=>fetch(u,{method:'POST',headers:{'X-Karstos':'1'}});
 let st=null,grid=null,seenVersion=-1,doneShown=false,savedSeen=null,note='',noteUntil=0;
+
+// colors the canvases need; everything else is in the stylesheet
+// cells: unknown, open, open and seen, solid, solid and scanned
+const D={clear:'#ffffff',gain:.8,cells:['#ffffff','#e3ebe6','#cfe0d7','#8d9c94','#00583f'],path:'#17201b',frames:'#86a597',phone:'#b3200e',goal:'#0057b8',lost:'#b3200e',wall:'#17201b',rack:'#a9b3ad',cctv:'#0057b8',cctvOff:'#8fb0d2',rim:'#ffffff'};
+const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)),gl3=h=>rgb(h).map(v=>v/255);
 
 // ---- controls
 const keys=new Set(),used=['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
@@ -179,7 +132,7 @@ addEventListener('keydown',e=>{if(!used.includes(e.code)||e.metaKey||e.ctrlKey)r
 addEventListener('keyup',e=>{if(keys.delete(e.code))drive()});
 addEventListener('blur',()=>{keys.clear();drive()});
 setInterval(drive,150);
-for(const n of['auto','pause','save','finish','reset'])$(n).onclick=async e=>{
+for(const n of['auto','pause','save','finish','reset','clean'])$(n).onclick=async e=>{
   e.currentTarget.blur();
   if(n==='reset'&&!confirm('Start a new walk? The current one stays on disk up to its last save.'))return;
   await post('/action?name='+n);
@@ -199,8 +152,9 @@ $('closeDone').onclick=()=>$('done').hidden=true;
 async function poll(){
   try{
     st=await(await fetch('/state')).json();
-    if(st.version!==seenVersion){
-      seenVersion=st.version;
+    const version=st.version+(st.clean?'c':'');
+    if(version!==seenVersion){
+      seenVersion=version;
       const[c,g]=await Promise.all([fetch('/cloud').then(r=>r.arrayBuffer()),fetch('/grid').then(r=>r.arrayBuffer())]);
       setCloud(c);
       const d=new DataView(g);
@@ -215,6 +169,8 @@ function show(){
   $('track').textContent=T[0];$('track').className=T[1];
   $('kf').textContent=st.registered+' / '+st.frames;
   $('pts').textContent=st.points.toLocaleString('en');
+  $('ptsName').textContent=st.clean?`3D points (${st.outliers.toLocaleString('en')} hidden)`:'3D points';
+  $('clean').classList.toggle('on',st.clean);
   $('area').textContent=st.area.toFixed(0)+' m²';
   $('racks').textContent=(100*st.racks).toFixed(0)+'%';
   $('ate').textContent=st.ate<0?'–':(100*st.ate).toFixed(1)+' cm';

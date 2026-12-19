@@ -19,10 +19,13 @@ struct RackModel {
 // min_sep: minimum distance between two faces (use ~0.8 for metric maps).
 RackModel analyzeRacks(const std::vector<Eigen::Vector3d>& pts, double min_sep, double floor_cut);
 
-std::vector<Eigen::Vector3d> validPoints(const Reconstruction& rec);
+std::vector<Eigen::Vector3d> validPoints(const Reconstruction& rec, const std::vector<uint8_t>* keep = nullptr);
 
-void exportPly(const std::string& path, const SfmResult& res, const Dataset& ds);
-void exportViews(const std::string& prefix, const SfmResult& res, const Dataset& ds, const RackModel& racks);
+// keep: one flag per map point (see clean.hpp); nullptr writes all valid points.
+void exportPly(const std::string& path, const SfmResult& res, const Dataset& ds,
+               const std::vector<uint8_t>* keep = nullptr);
+void exportViews(const std::string& prefix, const SfmResult& res, const Dataset& ds, const RackModel& racks,
+                 const std::vector<uint8_t>* keep = nullptr);
 void exportPoses(const std::string& path, const SfmResult& res, const Dataset& ds);
 void exportTwinYaml(const std::string& path, const SfmResult& res, const Dataset& ds, const RackModel& racks);
 

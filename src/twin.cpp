@@ -52,10 +52,10 @@ std::vector<double> peaks1D(const std::vector<double>& vals, double lo, double h
 
 }  // namespace
 
-std::vector<Eigen::Vector3d> validPoints(const Reconstruction& rec) {
+std::vector<Eigen::Vector3d> validPoints(const Reconstruction& rec, const std::vector<uint8_t>* keep) {
   std::vector<Eigen::Vector3d> pts;
-  for (const auto& P : rec.points)
-    if (P.valid) pts.push_back(P.X);
+  for (size_t i = 0; i < rec.points.size(); ++i)
+    if (rec.points[i].valid && (!keep || (*keep)[i])) pts.push_back(rec.points[i].X);
   return pts;
 }
 
@@ -136,17 +136,19 @@ RackModel analyzeRacks(const std::vector<Eigen::Vector3d>& pts, double min_sep, 
   return rm;
 }
 
-void exportPly(const std::string& path, const SfmResult& res, const Dataset& ds) {
+void exportPly(const std::string& path, const SfmResult& res, const Dataset& ds, const std::vector<uint8_t>* keep) {
   const auto& rec = res.rec;
   std::ofstream out(path);
-  int npts = rec.numPoints(), ncam = rec.numRegistered();
+  int npts = int(validPoints(rec, keep).size()), ncam = rec.numRegistered();
   out << "ply\nformat ascii 1.0\nelement vertex " << npts + ncam
       << "\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty "
          "uchar blue\nend_header\n";
-  for (const auto& P : rec.points)
-    if (P.valid)
+  for (size_t i = 0; i < rec.points.size(); ++i) {
+    const Point3D& P = rec.points[i];
+    if (P.valid && (!keep || (*keep)[i]))
       out << float(P.X.x()) << ' ' << float(P.X.y()) << ' ' << float(P.X.z()) << ' ' << int(P.color[2]) << ' '
           << int(P.color[1]) << ' ' << int(P.color[0]) << '\n';
+  }
   for (int img : rec.reg_order) {
     Eigen::Vector3d C = rec.poses[img].center();
     cv::Scalar c = kCamColors[ds.frames[img].cam_index % 7];
@@ -166,8 +168,9 @@ void exportPoses(const std::string& path, const SfmResult& res, const Dataset& d
   savePosesCsv(path, recs);
 }
 
-void exportViews(const std::string& prefix, const SfmResult& res, const Dataset& ds, const RackModel& racks) {
-  auto pts = validPoints(res.rec);
+void exportViews(const std::string& prefix, const SfmResult& res, const Dataset& ds, const RackModel& racks,
+                 const std::vector<uint8_t>* keep) {
+  auto pts = validPoints(res.rec, keep);
   if (pts.empty()) return;
   std::vector<double> xs, ys, zs;
   for (auto& p : pts) xs.push_back(p.x()), ys.push_back(p.y()), zs.push_back(p.z());

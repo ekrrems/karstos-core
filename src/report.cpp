@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fstream>
 
+#include "karstos/clean.hpp"
 #include "karstos/dataset.hpp"
 #include "karstos/eval.hpp"
 #include "karstos/twin.hpp"
@@ -12,7 +13,8 @@ namespace fs = std::filesystem;
 
 namespace karstos {
 
-void exportAll(const std::string& out, const SfmResult& res, const Dataset& ds, const std::string& data_dir) {
+void exportAll(const std::string& out, const SfmResult& res, const Dataset& ds, const std::string& data_dir,
+               bool clean) {
   const bool metric = res.rec.prior_aligned;
   auto pts = validPoints(res.rec);
   // without priors the scale is arbitrary: express separations relative to camera height spread
@@ -25,8 +27,14 @@ void exportAll(const std::string& out, const SfmResult& res, const Dataset& ds, 
   RackModel racks = analyzeRacks(pts, 0.8 * unit, 0.25 * unit);
 
   exportPoses(out + "/poses.csv", res, ds);
-  exportPly(out + "/twin_points.ply", res, ds);
-  exportViews(out + "/twin", res, ds, racks);
+  std::vector<uint8_t> trusted;
+  if (clean) {
+    trusted = trustedPoints(res, ds, {}, unit);
+    exportPly(out + "/twin_points_all.ply", res, ds);
+  }
+  const std::vector<uint8_t>* keep = clean ? &trusted : nullptr;
+  exportPly(out + "/twin_points.ply", res, ds, keep);
+  exportViews(out + "/twin", res, ds, racks, keep);
   exportTwinYaml(out + "/twin.yaml", res, ds, racks);
 
   std::ofstream rep(out + "/report.txt");
@@ -40,6 +48,9 @@ void exportAll(const std::string& out, const SfmResult& res, const Dataset& ds, 
   both("frame: %s\n", res.frame_note.c_str());
   both("registered %d/%zu frames, %d points, mean reprojection %.2f px\n", res.rec.numRegistered(), ds.frames.size(),
        res.rec.numPoints(), res.mean_reproj_px);
+  if (clean)
+    both("outlier removal: %zu points kept, %zu left out\n", validPoints(res.rec, keep).size(),
+         size_t(res.rec.numPoints()) - validPoints(res.rec, keep).size());
   both("manhattan constraint: %s, VIO priors: %s\n", res.rec.has_manhattan ? "on" : "off",
        res.rec.prior_aligned ? "aligned (metric)" : "off");
   both("rack faces: %zu, aisles: %zu, levels: %zu\n", racks.faces_y.size(), racks.aisles_y.size(),

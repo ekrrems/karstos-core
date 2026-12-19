@@ -22,6 +22,7 @@ int main(int argc, char** argv) {
         "  --features 1500       SIFT features per image\n"
         "  --window 1.6          match frames within this many seconds\n"
         "  --exhaustive          match all image pairs (unordered photos)\n"
+        "  --clean               leave untrusted points out of twin_points.ply (all: twin_points_all.ply)\n"
         "  --quiet\n");
     return a.has("help") ? 0 : 1;
   }
@@ -45,7 +46,7 @@ int main(int argc, char** argv) {
     std::printf("reconstruction failed\n");
     return 2;
   }
-  exportAll(out, res, ds, a.str("data"));
+  exportAll(out, res, ds, a.str("data"), a.has("clean"));
   std::printf("\noutputs in %s: poses.csv twin_points.ply twin_topdown.png twin_side.png twin.yaml report.txt\n",
               out.c_str());
   return 0;

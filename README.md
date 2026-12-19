@@ -90,6 +90,7 @@ build/Release/karstos_live --headless --seed 42   # no UI: explore, finish, writ
 
 - **Drive:** W/S walk, A/D sidestep, arrow keys turn and tilt. The arrow on the top-down map points to the best unseen area.
 - **Autopilot:** walks to unseen areas until none is worth the walk. A movement key takes control back.
+- **Hide outliers** (on by default) leaves points out of the view and the PLY that are too uncertain or stand alone. Finish also writes `twin_points_all.ply` with everything. For batch maps: `karstos_map --clean`.
 - **Save PLY** writes the current cloud; it is also saved every 20 keyframes. **Finish** runs a last optimization and writes everything.
 - **Warehouse view:** the whole building with its fixed CCTV cameras, what each one covers and where the phone took its pictures. Click a camera to see its live image. These cameras are for overview only and add nothing to the map (`--cctv N` sets how many).
 - Other layouts: `--aisles 3 --bays 8 --levels 4 --seed 5`.
@@ -129,7 +130,7 @@ Real-data notes:
 ## Layout
 
 ```
-include/karstos/   types, dataset, geometry, synth, features, manhattan, bundle, sfm, twin, eval, live, explore, report
+include/karstos/   types, dataset, geometry, synth, features, manhattan, bundle, sfm, twin, eval, live, explore, clean, report
 src/               implementations
 apps/              karstos_synth, karstos_map, karstos_eval, karstos_live (page: apps/live/)
 tests/             unit tests (ctest)

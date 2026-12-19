@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <random>
 
+#include "karstos/clean.hpp"
 #include "karstos/eval.hpp"
 #include "karstos/explore.hpp"
 #include "karstos/geometry.hpp"
@@ -134,6 +135,19 @@ static void testLiveMapper() {
   CHECK(rec.numRegistered() == 8, "live mapper registers every frame");
   CHECK(after4 > 100 && rec.numPoints() > after4, "live map grows while walking");
   CHECK(evaluatePoses(est, gt, false).ate_rmse < 0.02, "live poses stay within 2 cm");
+
+  SfmResult res = m.result();
+  const auto keep = trustedPoints(res, m.dataset());
+  int far_all = 0, far_kept = 0, kept = 0, first = -1;
+  for (size_t i = 0; i < keep.size(); ++i) {
+    if (!res.rec.points[i].valid) continue;
+    const bool far = w.distanceToSurface(res.rec.points[i].X) > 0.3;
+    far_all += far, far_kept += far && keep[i], kept += keep[i];
+    if (keep[i] && first < 0) first = int(i);
+  }
+  CHECK(kept > 100 && far_kept <= far_all / 10, "outlier removal drops points that float in the air");
+  res.rec.points[first].X += Eigen::Vector3d(0.5, 0, 0);
+  CHECK(!trustedPoints(res, m.dataset())[first], "a point moved off its true place is not trusted");
   CHECK(m.finalize().rec.numPoints() > 100 && m.result().rec.numPoints() > after4, "finalize keeps the live map");
 }
 
