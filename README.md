@@ -25,18 +25,19 @@ camera videos / images  (N moving cameras + optional fixed CCTV, optional phone 
 
 ## Results on the synthetic warehouse
 
-Dataset: 2 aisles, 6 bays, 3 levels, 3 moving cameras (left, right, forward-swaying) + 2 fixed CCTV, 260 frames at 640x480. Simulated phone VIO drifts like a random walk (0.115 m RMS).
+Dataset: 2 aisles, 6 bays, 3 levels, 3 moving cameras (left, right, forward-swaying) + 2 fixed CCTV, 260 frames at 640x480. Simulated phone VIO drifts like a random walk (0.102 m RMS).
 
 | Setup | Camera position error | Rotation error (mean) | Rack faces | Levels |
 |---|---|---|---|---|
-| Raw phone VIO alone | 0.115 m RMSE | | | |
-| Plain SfM (no priors, no Manhattan), scale fitted | 0.056 m | 0.40 deg | 4/4 | 3/3 |
-| VIO priors only | 0.019 m | 0.43 deg | 4/4 | 3/3 |
-| **VIO priors + Manhattan (default)** | **0.016 m** (median 0.011 m) | **0.12 deg** | **4/4** | **3/3** |
+| Raw phone VIO alone | 0.102 m RMSE | | | |
+| Plain SfM (no priors, no Manhattan), scale fitted | 0.048 m | 0.14 deg | 4/4 | 3/3 |
+| Manhattan only, scale fitted | 0.026 m | 0.12 deg | 4/4 | 3/3 |
+| VIO priors only | 0.018 m | 0.12 deg | 4/4 | 3/3 |
+| **VIO priors + Manhattan (default)** | **0.019 m** (median 0.014 m) | **0.14 deg** | **4/4** | **3/3** |
 
-- 222/260 frames registered, 30.7k points, 0.27 px mean reprojection error, about 1.5 min on 2 CPU cores.
-- Aisle centers within 0.05 m, storage levels within 0.08 m (rack numbers are measured after aligning the map to ground truth).
-- Manhattan constraint: rotation error 3.5x lower when combined with priors. Without priors it improves rotation but not position on this dataset, so keep priors on.
+- 235/260 frames registered, 30.5k points, 0.35 px mean reprojection error, about 17 s on a 10-core Mac.
+- Rack faces are found within 0.15 m on average, measured after aligning the map to ground truth.
+- Manhattan constraint: helps position when there are no priors (0.048 m to 0.026 m here). With VIO priors it makes no clear difference. An earlier version of this table showed a 3.5x lower rotation error; that could not be reproduced.
 - The 2 fixed CCTV frames are **not** registered: from 3.6 m height looking down a full aisle they share too few matches, and a first version placed them in the wrong aisle (perceptual aliasing). Frames without a prior now need 80+ PnP inliers. CCTV calibration is a next step (see roadmap).
 
 Reproduce with `bash scripts/run_demo.sh`.
