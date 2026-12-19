@@ -13,8 +13,9 @@ namespace fs = std::filesystem;
 
 namespace karstos {
 
-void exportAll(const std::string& out, const SfmResult& res, const Dataset& ds, const std::string& data_dir,
-               bool clean) {
+std::vector<DensePoint> exportAll(const std::string& out, const SfmResult& res, const Dataset& ds,
+                                  const std::string& data_dir, const ExportOptions& opt) {
+  const bool clean = opt.clean;
   const bool metric = res.rec.prior_aligned;
   auto pts = validPoints(res.rec);
   // without priors the scale is arbitrary: express separations relative to camera height spread
@@ -35,6 +36,13 @@ void exportAll(const std::string& out, const SfmResult& res, const Dataset& ds, 
   const std::vector<uint8_t>* keep = clean ? &trusted : nullptr;
   exportPly(out + "/twin_points.ply", res, ds, keep);
   exportViews(out + "/twin", res, ds, racks, keep);
+  std::vector<DensePoint> dense;
+  if (opt.dense) {
+    Dataset images = ds;
+    images.root = data_dir;
+    dense = densifyPlanes(res, images);
+    if (!dense.empty()) exportDensePly(out + "/twin_dense.ply", dense);
+  }
   exportTwinYaml(out + "/twin.yaml", res, ds, racks);
 
   std::ofstream rep(out + "/report.txt");
@@ -51,6 +59,7 @@ void exportAll(const std::string& out, const SfmResult& res, const Dataset& ds, 
   if (clean)
     both("outlier removal: %zu points kept, %zu left out\n", validPoints(res.rec, keep).size(),
          size_t(res.rec.numPoints()) - validPoints(res.rec, keep).size());
+  if (opt.dense) both("dense model: %zu points on planes\n", dense.size());
   both("manhattan constraint: %s, VIO priors: %s\n", res.rec.has_manhattan ? "on" : "off",
        res.rec.prior_aligned ? "aligned (metric)" : "off");
   both("rack faces: %zu, aisles: %zu, levels: %zu\n", racks.faces_y.size(), racks.aisles_y.size(),
@@ -82,6 +91,7 @@ void exportAll(const std::string& out, const SfmResult& res, const Dataset& ds, 
       both("rack faces found: %d/%d (mean error %.3f m), storage levels found: %d/%d\n", re.found_faces, re.gt_faces,
            re.face_err_mean, re.found_levels, re.gt_levels);
   }
+  return dense;
 }
 
 }  // namespace karstos

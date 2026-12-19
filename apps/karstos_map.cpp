@@ -4,6 +4,7 @@
 
 #include "args.hpp"
 #include "karstos/dataset.hpp"
+#include "karstos/focal.hpp"
 #include "karstos/report.hpp"
 #include "karstos/sfm.hpp"
 
@@ -23,6 +24,8 @@ int main(int argc, char** argv) {
         "  --window 1.6          match frames within this many seconds\n"
         "  --exhaustive          match all image pairs (unordered photos)\n"
         "  --clean               leave untrusted points out of twin_points.ply (all: twin_points_all.ply)\n"
+        "  --dense               also write twin_dense.ply: racks and boxes filled in as planes\n"
+        "  --auto-focal          estimate each camera's focal length from the building's lines (uncalibrated video)\n"
         "  --quiet\n");
     return a.has("help") ? 0 : 1;
   }
@@ -30,6 +33,19 @@ int main(int argc, char** argv) {
   fs::create_directories(out);
   Dataset ds = loadDataset(a.str("data"));
   std::printf("dataset: %zu frames, %zu cameras\n", ds.frames.size(), ds.cameras.size());
+
+  if (a.has("auto-focal")) {
+    const std::vector<CameraModel> before = ds.cameras;
+    const std::vector<FocalEstimate> est = calibrateFocals(ds);
+    for (size_t c = 0; c < est.size(); ++c) {
+      if (est[c].reliable)
+        std::printf("focal length %s: %.1f -> %.1f px (from %d images)\n", ds.cameras[c].id.c_str(), before[c].fx,
+                    ds.cameras[c].fx, est[c].images);
+      else
+        std::printf("focal length %s: kept %.1f px, no reliable estimate (%d usable images)\n",
+                    ds.cameras[c].id.c_str(), before[c].fx, est[c].images);
+    }
+  }
 
   SfmOptions opt;
   opt.use_manhattan = !a.has("no-manhattan");
@@ -46,7 +62,7 @@ int main(int argc, char** argv) {
     std::printf("reconstruction failed\n");
     return 2;
   }
-  exportAll(out, res, ds, a.str("data"), a.has("clean"));
+  exportAll(out, res, ds, a.str("data"), {a.has("clean"), a.has("dense")});
   std::printf("\noutputs in %s: poses.csv twin_points.ply twin_topdown.png twin_side.png twin.yaml report.txt\n",
               out.c_str());
   return 0;

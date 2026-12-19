@@ -101,7 +101,7 @@ h1 svg{width:62px;height:62px;display:block}
 </aside>
 <main id="view">
   <canvas id="gl"></canvas>
-  <div id="tools" class="set"><button id="clean" title="Leave points out of the view and the PLY that are too uncertain or stand alone">Hide outliers</button><button id="follow" class="on">Follow phone</button><button id="top">Top view</button><button id="over" title="Show the building, the fixed cameras and where the phone took its pictures">Warehouse view</button></div>
+  <div id="tools" class="set"><button id="clean" title="Leave points out of the view and the PLY that are too uncertain or stand alone">Hide outliers</button><button id="dense" hidden title="Racks and boxes filled in as flat surfaces, built by Finish">Dense model</button><button id="follow" class="on">Follow phone</button><button id="top">Top view</button><button id="over" title="Show the building, the fixed cameras and where the phone took its pictures">Warehouse view</button></div>
   <div id="labels" hidden></div>
   <div id="cctv" hidden><h2 id="cctvName"></h2><img id="cctvImg" alt="Live view of the selected fixed camera"></div>
   <div id="done" hidden><pre></pre><button id="closeDone">Close</button></div>
@@ -110,7 +110,7 @@ h1 svg{width:62px;height:62px;display:block}
 <script>
 const $=id=>document.getElementById(id);
 const post=u=>fetch(u,{method:'POST',headers:{'X-Karstos':'1'}});
-let st=null,grid=null,seenVersion=-1,doneShown=false,savedSeen=null,note='',noteUntil=0;
+let dense=false,denseN=0,st=null,grid=null,seenVersion=-1,doneShown=false,savedSeen=null,note='',noteUntil=0;
 
 // colors the canvases need; everything else is in the stylesheet
 // cells: unknown, open, open and seen, solid, solid and scanned
@@ -138,6 +138,7 @@ for(const n of['auto','pause','save','finish','reset','clean'])$(n).onclick=asyn
   await post('/action?name='+n);
   if(n==='reset'){seenVersion=-1;doneShown=false;savedSeen=null;$('done').hidden=true;cloudN=0;grid=null;loadLayout()}
 };
+$('dense').onclick=e=>{e.currentTarget.blur();dense=!dense};
 $('closeDone').onclick=()=>$('done').hidden=true;
 
 // ---- camera image: next request only after the last one arrived
@@ -152,10 +153,11 @@ $('closeDone').onclick=()=>$('done').hidden=true;
 async function poll(){
   try{
     st=await(await fetch('/state')).json();
-    const version=st.version+(st.clean?'c':'');
+    if(st.dense!==denseN){denseN=st.dense;dense=denseN>0}
+    const version=st.version+(dense?'d'+denseN:st.clean?'c':'');
     if(version!==seenVersion){
       seenVersion=version;
-      const[c,g]=await Promise.all([fetch('/cloud').then(r=>r.arrayBuffer()),fetch('/grid').then(r=>r.arrayBuffer())]);
+      const[c,g]=await Promise.all([fetch('/cloud'+(dense?'?dense=1':'')).then(r=>r.arrayBuffer()),fetch('/grid').then(r=>r.arrayBuffer())]);
       setCloud(c);
       const d=new DataView(g);
       grid={w:d.getInt32(0,true),h:d.getInt32(4,true),x:d.getFloat32(8,true),y:d.getFloat32(12,true),cell:d.getFloat32(16,true),v:new Uint8Array(g,20)};
@@ -168,8 +170,9 @@ function show(){
   const T={start:['starting',''],ok:['OK','ok'],vio:['motion only','lost'],lost:['LOST','lost']}[st.tracking];
   $('track').textContent=T[0];$('track').className=T[1];
   $('kf').textContent=st.registered+' / '+st.frames;
-  $('pts').textContent=st.points.toLocaleString('en');
-  $('ptsName').textContent=st.clean?`3D points (${st.outliers.toLocaleString('en')} hidden)`:'3D points';
+  $('pts').textContent=(dense?st.dense:st.points).toLocaleString('en');
+  $('dense').hidden=!st.dense;$('dense').classList.toggle('on',dense);$('clean').disabled=dense;
+  $('ptsName').textContent=dense?'3D points, dense model':st.clean?`3D points (${st.outliers.toLocaleString('en')} hidden)`:'3D points';
   $('clean').classList.toggle('on',st.clean);
   $('area').textContent=st.area.toFixed(0)+' m²';
   $('racks').textContent=(100*st.racks).toFixed(0)+'%';

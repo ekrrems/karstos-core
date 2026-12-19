@@ -51,6 +51,7 @@ ImageLines detectImageLines(const cv::Mat& gray, const CameraModel& cam, const L
     Eigen::Vector3d n = Eigen::Vector3d(a.x(), a.y(), 1).cross(Eigen::Vector3d(b.x(), b.y(), 1));
     if (n.norm() < 1e-9) continue;
     L.n_cam.push_back(n.normalized());
+    L.ends.push_back({a.x(), a.y(), b.x(), b.y()});
     L.length_px.push_back(std::hypot(s[2] - s[0], s[3] - s[1]));
   }
   return L;

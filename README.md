@@ -76,7 +76,7 @@ build/Release/karstos_map --data data/shelf --out out/shelf
 
 Outputs in `out/<name>/`: `poses.csv`, `twin_points.ply` (open in MeshLab/CloudCompare), `twin_topdown.png`, `twin_side.png`, `twin.yaml` (racks + stats), `report.txt`.
 
-Useful flags: `--no-manhattan`, `--no-priors`, `--prior-sigma 0.15`, `--manhattan-weight 0.5`, `--features 1500`, `--window 1.6`, `--exhaustive`. `KARSTOS_DEBUG=1` prints every registration.
+Useful flags: `--no-manhattan`, `--no-priors`, `--prior-sigma 0.15`, `--manhattan-weight 0.5`, `--features 1500`, `--window 1.6`, `--exhaustive`, `--clean`, `--dense`, `--auto-focal`. `KARSTOS_DEBUG=1` prints every registration.
 
 ## Live simulator
 
@@ -91,6 +91,7 @@ build/Release/karstos_live --headless --seed 42   # no UI: explore, finish, writ
 - **Drive:** W/S walk, A/D sidestep, arrow keys turn and tilt. The arrow on the top-down map points to the best unseen area.
 - **Autopilot:** walks to unseen areas until none is worth the walk. A movement key takes control back.
 - **Hide outliers** (on by default) leaves points out of the view and the PLY that are too uncertain or stand alone. Finish also writes `twin_points_all.ply` with everything. For batch maps: `karstos_map --clean`.
+- **Dense model** appears after Finish (`twin_dense.ply`): racks and boxes filled in as planes. On a 700-frame walk: 207,000 points instead of 38,000, 94% within 10 cm of a real surface, uprights covered 67% instead of 17%. For batch maps: `karstos_map --dense`.
 - **Save PLY** writes the current cloud; it is also saved every 20 keyframes. **Finish** runs a last optimization and writes everything.
 - **Warehouse view:** the whole building with its fixed CCTV cameras, what each one covers and where the phone took its pictures. Click a camera to see its live image. These cameras are for overview only and add nothing to the map (`--cctv N` sets how many).
 - Other layouts: `--aisles 3 --bays 8 --levels 4 --seed 5`.
@@ -125,12 +126,13 @@ The prior is the camera pose in the world (center + world_from_camera quaternion
 
 Real-data notes:
 - Intrinsics matter. `video_to_dataset.sh` guesses them from the field of view; calibrate each camera (OpenCV checkerboard) for real use. In a test where one camera's focal length was guessed 14% too short, only about half of the frames registered.
+- `--auto-focal` estimates the focal length from the building's own lines (vanishing points). Starting 14% too short on the synthetic data, it brings the map from 144 to 235 of 260 frames and the error from 0.34 m to 0.035 m. It is accurate to about 1%, so leave it off for calibrated cameras (0.019 m becomes 0.035 m).
 - Without priors the scale is arbitrary. Metric scale comes from VIO priors (ARKit capture app, next step).
 
 ## Layout
 
 ```
-include/karstos/   types, dataset, geometry, synth, features, manhattan, bundle, sfm, twin, eval, live, explore, clean, report
+include/karstos/   types, dataset, geometry, synth, features, manhattan, bundle, sfm, twin, eval, live, explore, clean, dense, focal, report
 src/               implementations
 apps/              karstos_synth, karstos_map, karstos_eval, karstos_live (page: apps/live/)
 tests/             unit tests (ctest)

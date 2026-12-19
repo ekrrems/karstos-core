@@ -3,6 +3,7 @@
 //   karstos_live --headless --autopilot   no UI: explore, finish, write the results
 #include <httplib.h>
 
+#include <Eigen/SVD>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -256,6 +257,7 @@ class Session {
     const int id = int(mapper_->dataset().frames.size());
     std::snprintf(name, sizeof(name), "images/phone_%05d.jpg", id);
     cv::imwrite(out_ + "/dataset/" + name, k.image, {cv::IMWRITE_JPEG_QUALITY, 92});
+    if (!dense()->xyz.empty()) setDense(std::make_shared<DenseCloud>());  // the map moved on
     const auto t0 = Clock::now();
     const LiveUpdate up = mapper_->addFrame(k.image, k.time, k.vio, name);
     frames_csv_.push_back({id, cam_.id, k.time, name, k.vio});
@@ -281,10 +283,44 @@ class Session {
     saveRecords();
     if (mapper_->result().rec.numRegistered() < 3) return false;
     exportExplored(out_ + "/explored.png");
-    exportAll(out_, mapper_->finalize(), mapper_->dataset(), out_ + "/dataset", clean_);
+    const SfmResult final = mapper_->finalize();
+    const std::vector<DensePoint> dense =
+        exportAll(out_, final, mapper_->dataset(), out_ + "/dataset", {clean_, true});
+    // the results are in the warehouse frame: bring the dense model back to the frame of the live view
+    const Reconstruction &live = mapper_->result().rec, &fin = final.rec;
+    Eigen::Matrix3d M = Eigen::Matrix3d::Zero();
+    Eigen::Vector3d cl = Eigen::Vector3d::Zero(), cf = Eigen::Vector3d::Zero();
+    for (int i : fin.reg_order) {
+      M += live.poses[i].Rwc() * fin.poses[i].Rwc().transpose();
+      cl += live.poses[i].center(), cf += fin.poses[i].center();
+    }
+    const Eigen::JacobiSVD<Eigen::Matrix3d> svd(M, Eigen::ComputeFullU | Eigen::ComputeFullV);
+    const Eigen::Matrix3d R = svd.matrixU() * svd.matrixV().transpose();
+    const Eigen::Vector3d t = (cl - R * cf) / double(fin.numRegistered());
+    auto d = std::make_shared<DenseCloud>();
+    for (const DensePoint& p : dense) {
+      const Eigen::Vector3f X = (R * p.X.cast<double>() + t).cast<float>();
+      d->xyz.insert(d->xyz.end(), X.data(), X.data() + 3);
+      for (int k = 2; k >= 0; --k) d->rgb.push_back(p.bgr[k]);
+    }
+    setDense(d);
     std::printf("recorded walk: %s/dataset\noutputs: %s\n", out_.c_str(), out_.c_str());
     std::fflush(stdout);
     return true;
+  }
+
+  // Dense model built by finish(); empty while mapping.
+  struct DenseCloud {
+    std::vector<float> xyz;
+    std::vector<uint8_t> rgb;
+  };
+  std::shared_ptr<const DenseCloud> dense() const {
+    std::lock_guard<std::mutex> lk(snap_mtx_);
+    return dense_;
+  }
+  void setDense(std::shared_ptr<const DenseCloud> d) {
+    std::lock_guard<std::mutex> lk(snap_mtx_);
+    dense_ = d;
   }
 
   std::shared_ptr<const Snapshot> snapshot() const {
@@ -663,6 +699,7 @@ class Session {
   // shared
   mutable std::mutex snap_mtx_, bump_mtx_, q_mtx_, cmd_mtx_, view_mtx_;
   std::shared_ptr<const Snapshot> snap_;
+  std::shared_ptr<const DenseCloud> dense_ = std::make_shared<DenseCloud>();
   std::vector<ExploreInput::View> bumps_;
   std::condition_variable q_cv_;
   std::deque<Keyframe> queue_;
@@ -736,7 +773,7 @@ std::string Session::stateJson() const {
     << ",\"paused\":" << (paused_ ? "true" : "false") << ",\"phase\":" << phase_ << ",\"saved\":" << saved_
     << ",\"explored\":" << (s->explored ? "true" : "false") << ",\"frames\":" << s->frames
     << ",\"registered\":" << s->registered << ",\"points\":" << (clean_ ? s->trusted_count : s->trusted.size())
-    << ",\"outliers\":" << s->trusted.size() - s->trusted_count << ",\"clean\":" << (clean_ ? "true" : "false") << ",\"area\":" << s->seen_area
+    << ",\"dense\":" << dense()->xyz.size() / 3 << ",\"outliers\":" << s->trusted.size() - s->trusted_count << ",\"clean\":" << (clean_ ? "true" : "false") << ",\"area\":" << s->seen_area
     << ",\"racks\":" << s->rack_seen << ",\"ate\":" << s->ate << ",\"mapMs\":" << s->map_ms << ",\"queue\":" << queued()
     << ",\"fps\":" << fps_ << ",\"renderMs\":" << render_ms_ << ",\"walked\":" << walked_ << ",\"bumps\":" << bumps_seen_
     << ",\"out\":\"" << jsonEscape(fs::absolute(out_).string()) << "\",\"error\":\"" << jsonEscape(err)
@@ -896,17 +933,18 @@ int main(int argc, char** argv) {
         r.set_content(s->cctvJpeg(i), "image/jpeg");
     });
     // little-endian: int32 n, n * float32[3], n * uint8[3]
-    srv.Get("/cloud", [&](const httplib::Request&, httplib::Response& r) {
+    srv.Get("/cloud", [&](const httplib::Request& q, httplib::Response& r) {
       const auto session = get();
       const auto s = session->snapshot();
-      const bool clean = session->clean();
+      const bool clean = session->clean(), want_dense = q.has_param("dense");
       std::vector<float> xyz;
       std::vector<uint8_t> rgb;
       for (size_t i = 0; i < s->trusted.size(); ++i)
-        if (!clean || s->trusted[i]) {
+        if (!want_dense && (!clean || s->trusted[i])) {
           xyz.insert(xyz.end(), &s->xyz[3 * i], &s->xyz[3 * i] + 3);
           rgb.insert(rgb.end(), &s->rgb[3 * i], &s->rgb[3 * i] + 3);
         }
+      if (want_dense) xyz = session->dense()->xyz, rgb = session->dense()->rgb;
       std::string b;
       const int32_t n = int32_t(xyz.size() / 3);
       put(b, &n, 1);
