@@ -44,6 +44,7 @@ class SynthWorld {
   Rect2 walls() const;
   const std::vector<double>& aisleY() const;
   const std::vector<double>& faceY() const;  // ground-truth rack faces
+  double distanceToSurface(const Eigen::Vector3d& X) const;  // m to the nearest real surface
   double rackLength() const;                 // racks span x = [0, rackLength()]
   double rackHeight() const;
   double wallHeight() const;

@@ -49,4 +49,4 @@ EOF
   done
   echo "$cam: $i frames (${w}x${h}, fx~$fx)"
 done
-echo "dataset ready: $OUT  ->  karstos_map --data $OUT --out out/$(basename "$OUT")"
+echo "dataset ready: $OUT  ->  karstos_map --data $OUT --out out/$(basename "$OUT") --auto-focal --dense"

@@ -383,6 +383,16 @@ const std::vector<Rect2>& SynthWorld::racks() const { return impl_->sc.racks; }
 Rect2 SynthWorld::walls() const { return impl_->sc.walls; }
 const std::vector<double>& SynthWorld::aisleY() const { return impl_->sc.aisle_y; }
 const std::vector<double>& SynthWorld::faceY() const { return impl_->sc.face_y; }
+double SynthWorld::distanceToSurface(const Eigen::Vector3d& X) const {
+  double best = 1e18;
+  for (const Quad& q : impl_->sc.quads) {
+    const Eigen::Vector3d d = X - q.o;
+    const double s = std::clamp(d.dot(q.u) / q.u.squaredNorm(), 0.0, 1.0);
+    const double t = std::clamp(d.dot(q.v) / q.v.squaredNorm(), 0.0, 1.0);
+    best = std::min(best, (d - s * q.u - t * q.v).squaredNorm());
+  }
+  return std::sqrt(best);
+}
 double SynthWorld::rackLength() const { return impl_->sc.x_max; }
 
 double SynthWorld::rackHeight() const { return impl_->rack_height; }

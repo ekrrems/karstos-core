@@ -13,6 +13,7 @@ namespace karstos {
 struct ImageLines {
   std::vector<Eigen::Vector3d> n_cam;  // unit interpretation-plane normals (camera frame)
   std::vector<double> length_px;
+  std::vector<Eigen::Vector4d> ends;  // end points x1, y1, x2, y2 in normalized coordinates
 };
 
 struct LineOptions {

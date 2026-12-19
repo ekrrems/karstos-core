@@ -3,6 +3,7 @@
 //   karstos_live --headless --autopilot   no UI: explore, finish, write the results
 #include <httplib.h>
 
+#include <Eigen/SVD>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -22,6 +23,7 @@
 #include <thread>
 
 #include "args.hpp"
+#include "karstos/clean.hpp"
 #include "karstos/dataset.hpp"
 #include "karstos/eval.hpp"
 #include "karstos/explore.hpp"
@@ -64,6 +66,8 @@ struct Snapshot {
   int version = 0;
   std::vector<float> xyz;
   std::vector<uint8_t> rgb;
+  std::vector<uint8_t> trusted;             // per point: not an outlier
+  size_t trusted_count = 0;
   std::vector<Eigen::Vector3d> path;        // registered camera centers, in time order
   std::vector<Eigen::Vector3d> last_points;  // mapped points seen by the latest registered frame
   Eigen::Matrix3d corr_R = Eigen::Matrix3d::Identity();  // map <- VIO
@@ -253,6 +257,7 @@ class Session {
     const int id = int(mapper_->dataset().frames.size());
     std::snprintf(name, sizeof(name), "images/phone_%05d.jpg", id);
     cv::imwrite(out_ + "/dataset/" + name, k.image, {cv::IMWRITE_JPEG_QUALITY, 92});
+    if (!dense()->xyz.empty()) setDense(std::make_shared<DenseCloud>());  // the map moved on
     const auto t0 = Clock::now();
     const LiveUpdate up = mapper_->addFrame(k.image, k.time, k.vio, name);
     frames_csv_.push_back({id, cam_.id, k.time, name, k.vio});
@@ -268,7 +273,8 @@ class Session {
 
   void save() {
     if (mapper_->result().rec.numPoints() == 0) return;
-    exportPly(out_ + "/twin_points.ply.tmp", mapper_->result(), mapper_->dataset());
+    const std::vector<uint8_t> keep = trustedPoints(mapper_->result(), mapper_->dataset());
+    exportPly(out_ + "/twin_points.ply.tmp", mapper_->result(), mapper_->dataset(), clean_ ? &keep : nullptr);
     fs::rename(out_ + "/twin_points.ply.tmp", out_ + "/twin_points.ply");
     saveRecords();
   }
@@ -277,10 +283,44 @@ class Session {
     saveRecords();
     if (mapper_->result().rec.numRegistered() < 3) return false;
     exportExplored(out_ + "/explored.png");
-    exportAll(out_, mapper_->finalize(), mapper_->dataset(), out_ + "/dataset");
+    const SfmResult final = mapper_->finalize();
+    const std::vector<DensePoint> dense =
+        exportAll(out_, final, mapper_->dataset(), out_ + "/dataset", {clean_, true});
+    // the results are in the warehouse frame: bring the dense model back to the frame of the live view
+    const Reconstruction &live = mapper_->result().rec, &fin = final.rec;
+    Eigen::Matrix3d M = Eigen::Matrix3d::Zero();
+    Eigen::Vector3d cl = Eigen::Vector3d::Zero(), cf = Eigen::Vector3d::Zero();
+    for (int i : fin.reg_order) {
+      M += live.poses[i].Rwc() * fin.poses[i].Rwc().transpose();
+      cl += live.poses[i].center(), cf += fin.poses[i].center();
+    }
+    const Eigen::JacobiSVD<Eigen::Matrix3d> svd(M, Eigen::ComputeFullU | Eigen::ComputeFullV);
+    const Eigen::Matrix3d R = svd.matrixU() * svd.matrixV().transpose();
+    const Eigen::Vector3d t = (cl - R * cf) / double(fin.numRegistered());
+    auto d = std::make_shared<DenseCloud>();
+    for (const DensePoint& p : dense) {
+      const Eigen::Vector3f X = (R * p.X.cast<double>() + t).cast<float>();
+      d->xyz.insert(d->xyz.end(), X.data(), X.data() + 3);
+      for (int k = 2; k >= 0; --k) d->rgb.push_back(p.bgr[k]);
+    }
+    setDense(d);
     std::printf("recorded walk: %s/dataset\noutputs: %s\n", out_.c_str(), out_.c_str());
     std::fflush(stdout);
     return true;
+  }
+
+  // Dense model built by finish(); empty while mapping.
+  struct DenseCloud {
+    std::vector<float> xyz;
+    std::vector<uint8_t> rgb;
+  };
+  std::shared_ptr<const DenseCloud> dense() const {
+    std::lock_guard<std::mutex> lk(snap_mtx_);
+    return dense_;
+  }
+  void setDense(std::shared_ptr<const DenseCloud> d) {
+    std::lock_guard<std::mutex> lk(snap_mtx_);
+    dense_ = d;
   }
 
   std::shared_ptr<const Snapshot> snapshot() const {
@@ -317,6 +357,8 @@ class Session {
     if (auto_) paused_ = false;
   }
   void togglePause() { paused_ = !paused_; }
+  void toggleClean() { clean_ = !clean_; }
+  bool clean() const { return clean_; }
   void request(const std::string& what) {
     std::lock_guard<std::mutex> lk(q_mtx_);
     if (what == "finish") {
@@ -372,6 +414,20 @@ class Session {
   double seconds() const { return time_; }
   int bumps() const { return bumps_seen_; }
   double maxMs() const { return max_ms_; }
+  double cleanMs() const { return clean_ms_ / std::max<size_t>(1, frames_csv_.size()); }
+  // Share of points further than `far` meters from every real surface, before and after cleaning.
+  std::string outlierSummary(double far) const {
+    const auto s = snapshot();
+    size_t all = s->trusted.size(), bad = 0, bad_kept = 0;
+    for (size_t i = 0; i < all; ++i) {
+      const bool b = world_.distanceToSurface({s->xyz[3 * i], s->xyz[3 * i + 1], s->xyz[3 * i + 2]}) > far;
+      bad += b, bad_kept += b && s->trusted[i];
+    }
+    char t[160];
+    std::snprintf(t, sizeof(t), "points > %.0f cm off: %zu of %zu before cleaning, %zu of %zu after", far * 100, bad, all,
+                  bad_kept, s->trusted_count);
+    return t;
+  }
   double meanMs() const { return sum_ms_ / std::max<size_t>(1, frames_csv_.size()); }
   std::string seenByHeight() const {
     std::map<int, std::pair<int, int>> m;  // decimeters -> seen, all
@@ -447,8 +503,14 @@ class Session {
         in.views.push_back({p.center().head<2>(), yawOf(p), pitchOf(p)});
       }
     if (up.registered) s->last_good = {rec.poses[cur].center().head<2>(), yawOf(rec.poses[cur])};
-    for (const auto& P : rec.points) {
+    const auto c0 = Clock::now();
+    const std::vector<uint8_t> keep = trustedPoints(R, ds);
+    clean_ms_ += std::chrono::duration<double>(Clock::now() - c0).count() * 1000;
+    for (size_t i = 0; i < rec.points.size(); ++i) {
+      const Point3D& P = rec.points[i];
       if (!P.valid) continue;
+      s->trusted.push_back(keep[i]);
+      s->trusted_count += keep[i];
       for (int a = 0; a < 3; ++a) s->xyz.push_back(float(P.X[a]));
       for (int a = 2; a >= 0; --a) s->rgb.push_back(P.color[a]);
       std::vector<int> seen;
@@ -633,10 +695,11 @@ class Session {
   std::vector<Patch> patches_;
   int lost_ = 0, from_prior_ = 0;
   Eigen::Vector3d last_seen_ = Eigen::Vector3d::Zero();
-  double rack_seen_ = 0, max_ms_ = 0, sum_ms_ = 0;
+  double rack_seen_ = 0, max_ms_ = 0, sum_ms_ = 0, clean_ms_ = 0;
   // shared
   mutable std::mutex snap_mtx_, bump_mtx_, q_mtx_, cmd_mtx_, view_mtx_;
   std::shared_ptr<const Snapshot> snap_;
+  std::shared_ptr<const DenseCloud> dense_ = std::make_shared<DenseCloud>();
   std::vector<ExploreInput::View> bumps_;
   std::condition_variable q_cv_;
   std::deque<Keyframe> queue_;
@@ -648,6 +711,7 @@ class Session {
   std::array<double, 5> ui_pose_{};
   Eigen::Vector2d true_at_{0, 0};
   std::atomic<bool> auto_{false}, paused_{false};
+  std::atomic<bool> clean_{true};  // leave outliers out of the picture and the PLY
   std::atomic<int> phase_{0}, saved_{0};  // phase: 0 mapping, 1 finishing, 2 finished
   std::atomic<double> fps_{0}, render_ms_{0};
   std::thread map_thread_, sim_thread_;
@@ -708,7 +772,8 @@ std::string Session::stateJson() const {
   o << "{\"version\":" << s->version << ",\"tracking\":\"" << track << "\",\"auto\":" << (auto_ ? "true" : "false")
     << ",\"paused\":" << (paused_ ? "true" : "false") << ",\"phase\":" << phase_ << ",\"saved\":" << saved_
     << ",\"explored\":" << (s->explored ? "true" : "false") << ",\"frames\":" << s->frames
-    << ",\"registered\":" << s->registered << ",\"points\":" << s->xyz.size() / 3 << ",\"area\":" << s->seen_area
+    << ",\"registered\":" << s->registered << ",\"points\":" << (clean_ ? s->trusted_count : s->trusted.size())
+    << ",\"dense\":" << dense()->xyz.size() / 3 << ",\"outliers\":" << s->trusted.size() - s->trusted_count << ",\"clean\":" << (clean_ ? "true" : "false") << ",\"area\":" << s->seen_area
     << ",\"racks\":" << s->rack_seen << ",\"ate\":" << s->ate << ",\"mapMs\":" << s->map_ms << ",\"queue\":" << queued()
     << ",\"fps\":" << fps_ << ",\"renderMs\":" << render_ms_ << ",\"walked\":" << walked_ << ",\"bumps\":" << bumps_seen_
     << ",\"out\":\"" << jsonEscape(fs::absolute(out_).string()) << "\",\"error\":\"" << jsonEscape(err)
@@ -787,6 +852,8 @@ int runHeadless(const SynthParams& sp, const std::string& out, int max_frames) {
       e->explored ? "complete" : "STOPPED AT THE FRAME LIMIT", e->frames, e->registered, e->from_prior, s.walked(),
       s.seconds(), visited, aisle.size(), 100 * e->rack_seen, inside ? "YES" : "no", s.bumps(), s.meanMs(), s.maxMs(),
       std::chrono::duration<double>(Clock::now() - t0).count());
+  std::printf("%s\n%s\noutlier check %.0f ms per keyframe\n", s.outlierSummary(0.3).c_str(), s.outlierSummary(0.1).c_str(),
+              s.cleanMs());
   std::printf("rack faces seen by height: %s\n", s.seenByHeight().c_str());
   return s.finish() ? 0 : 2;
 }
@@ -847,7 +914,7 @@ int main(int argc, char** argv) {
     srv.Get("/frame.jpg", [&](const httplib::Request&, httplib::Response& r) {
       const std::string j = get()->jpeg();
       if (j.empty())
-        r.status = 503;
+        r.status = 204;  // nothing rendered yet; the page asks again
       else
         r.set_content(j, "image/jpeg");
     });
@@ -866,13 +933,23 @@ int main(int argc, char** argv) {
         r.set_content(s->cctvJpeg(i), "image/jpeg");
     });
     // little-endian: int32 n, n * float32[3], n * uint8[3]
-    srv.Get("/cloud", [&](const httplib::Request&, httplib::Response& r) {
-      const auto s = get()->snapshot();
+    srv.Get("/cloud", [&](const httplib::Request& q, httplib::Response& r) {
+      const auto session = get();
+      const auto s = session->snapshot();
+      const bool clean = session->clean(), want_dense = q.has_param("dense");
+      std::vector<float> xyz;
+      std::vector<uint8_t> rgb;
+      for (size_t i = 0; i < s->trusted.size(); ++i)
+        if (!want_dense && (!clean || s->trusted[i])) {
+          xyz.insert(xyz.end(), &s->xyz[3 * i], &s->xyz[3 * i] + 3);
+          rgb.insert(rgb.end(), &s->rgb[3 * i], &s->rgb[3 * i] + 3);
+        }
+      if (want_dense) xyz = session->dense()->xyz, rgb = session->dense()->rgb;
       std::string b;
-      const int32_t n = int32_t(s->xyz.size() / 3);
+      const int32_t n = int32_t(xyz.size() / 3);
       put(b, &n, 1);
-      put(b, s->xyz.data(), s->xyz.size());
-      put(b, s->rgb.data(), s->rgb.size());
+      put(b, xyz.data(), xyz.size());
+      put(b, rgb.data(), rgb.size());
       r.set_content(b, "application/octet-stream");
     });
     // int32 w, h; float32 x, y, cell; w * h * uint8
@@ -899,6 +976,8 @@ int main(int argc, char** argv) {
         get()->toggleAuto();
       } else if (n == "pause") {
         get()->togglePause();
+      } else if (n == "clean") {
+        get()->toggleClean();
       } else if (n == "save" || n == "finish") {
         get()->request(n);
       } else if (n == "reset") {

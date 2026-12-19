@@ -30,6 +30,9 @@ add_library(karstos_core
   src/report.cpp
   src/live.cpp
   src/explore.cpp
+  src/clean.cpp
+  src/focal.cpp
+  src/dense.cpp
 )
 add_library(karstos::core ALIAS karstos_core)
 target_include_directories(karstos_core PUBLIC

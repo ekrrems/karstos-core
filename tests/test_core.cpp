@@ -1,10 +1,15 @@
 // Unit tests for the geometry building blocks (no framework needed: ctest runs this binary).
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
+#include <opencv2/imgcodecs.hpp>
 #include <random>
 
+#include "karstos/clean.hpp"
+#include "karstos/dense.hpp"
 #include "karstos/eval.hpp"
 #include "karstos/explore.hpp"
+#include "karstos/focal.hpp"
 #include "karstos/geometry.hpp"
 #include "karstos/live.hpp"
 #include "karstos/manhattan.hpp"
@@ -134,10 +139,68 @@ static void testLiveMapper() {
   CHECK(rec.numRegistered() == 8, "live mapper registers every frame");
   CHECK(after4 > 100 && rec.numPoints() > after4, "live map grows while walking");
   CHECK(evaluatePoses(est, gt, false).ate_rmse < 0.02, "live poses stay within 2 cm");
+
+  SfmResult res = m.result();
+  const auto keep = trustedPoints(res, m.dataset());
+  int far_all = 0, far_kept = 0, kept = 0, first = -1;
+  for (size_t i = 0; i < keep.size(); ++i) {
+    if (!res.rec.points[i].valid) continue;
+    const bool far = w.distanceToSurface(res.rec.points[i].X) > 0.3;
+    far_all += far, far_kept += far && keep[i], kept += keep[i];
+    if (keep[i] && first < 0) first = int(i);
+  }
+  CHECK(kept > 100 && far_kept <= far_all / 10, "outlier removal drops points that float in the air");
+  res.rec.points[first].X += Eigen::Vector3d(0.5, 0, 0);
+  CHECK(!trustedPoints(res, m.dataset())[first], "a point moved off its true place is not trusted");
   CHECK(m.finalize().rec.numPoints() > 100 && m.result().rec.numPoints() > after4, "finalize keeps the live map");
 }
 
+// A walk along a rack with images on disk: focal length from the building's lines, then the dense model.
+static void testFocalAndDense() {
+  namespace fs = std::filesystem;
+  const fs::path dir = fs::temp_directory_path() / ("karstos_test_" + std::to_string(std::random_device{}()));
+  fs::create_directories(dir);
+  SynthParams p;
+  p.aisles = 1;
+  p.bays = 3;
+  const SynthWorld w(p);
+  CameraModel cam;
+  cam.id = "phone";
+  cam.width = 640, cam.height = 480;
+  cam.fx = cam.fy = 480;
+  cam.cx = 320, cam.cy = 240;
+  LiveMapper m(cam, LiveOptions());
+  for (int i = 0; i < 18; ++i) {
+    const Pose pose = Pose::fromCenter(lookRotation(1.0, 0.05), {0.3 + 0.25 * i, w.aisleY()[0] - 0.4, 1.5});
+    const cv::Mat img = w.render(cam, pose, 2.0);
+    const std::string name = std::to_string(i) + ".png";
+    cv::imwrite((dir / name).string(), img);
+    m.addFrame(img, 0.4 * i, pose, name);
+  }
+  Dataset ds = m.dataset();
+  ds.root = dir.string();
+
+  Dataset wrong = ds;
+  wrong.cameras[0].fx *= 0.86, wrong.cameras[0].fy *= 0.86;
+  const FocalEstimate f = calibrateFocals(wrong)[0];
+  std::printf("      focal length %.1f px (true 480, started at %.1f)\n", f.focal, 0.86 * 480);
+  CHECK(f.reliable && std::abs(wrong.cameras[0].fx / 480 - 1) < 0.03, "focal length from vanishing points");
+  Dataset few = ds;
+  few.frames.resize(3);
+  CHECK(!calibrateFocals(few)[0].reliable && few.cameras[0].fx == 480, "too few images: focal length is kept");
+
+  const auto dense = densifyPlanes(m.result(), ds);
+  int near = 0;
+  for (const auto& d : dense) near += w.distanceToSurface(d.X.cast<double>()) < 0.05;
+  std::printf("      %zu dense points from %d sparse ones, %.0f%% within 5 cm\n", dense.size(),
+              m.result().rec.numPoints(), 100.0 * near / std::max<size_t>(1, dense.size()));
+  CHECK(int(dense.size()) > 2 * m.result().rec.numPoints() && near > 0.85 * dense.size(),
+        "dense model is denser and lies on real surfaces");
+  fs::remove_all(dir);
+}
+
 int main() {
+  testFocalAndDense();
   testStraightWalkEval();
   testCollision();
   testExplorer();
