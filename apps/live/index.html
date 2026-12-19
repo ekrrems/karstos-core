@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Karstos live mapping</title>
+<style>
+:root{--bg:#14171a;--panel:#1d2226;--line:#333b41;--text:#e8ecee;--dim:#a0abb2;--accent:#ffb02e;--ok:#5fd38a;--bad:#ff6b5e}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,sans-serif;display:grid;grid-template:auto 1fr/minmax(300px,30vw) 1fr;gap:8px;padding:8px}
+header{grid-column:1/3;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+h1{font-size:16px;margin:0 12px 0 4px}
+button{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 13px;font:inherit;cursor:pointer}
+button:hover{border-color:var(--dim)}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button.on{background:var(--accent);border-color:var(--accent);color:#1a1200;font-weight:600}
+button:disabled{opacity:.5;cursor:default}
+#msg{color:var(--dim);margin-left:auto;text-align:right;max-width:60ch}
+#msg.bad{color:var(--bad)}
+aside{display:flex;flex-direction:column;gap:8px;min-height:0;overflow:auto}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden;position:relative}
+.box h2{font-size:12px;font-weight:600;margin:0;padding:6px 10px;color:var(--dim)}
+#cam{display:block;width:100%;aspect-ratio:4/3;background:#000}
+#map{display:block;width:100%;height:100%}
+#mapbox{flex:1;min-height:200px;display:flex;flex-direction:column}
+#mapbox .in{flex:1;min-height:0}
+dl{display:grid;grid-template-columns:1fr auto;gap:3px 12px;margin:0;padding:8px 10px;font-variant-numeric:tabular-nums}
+dt{color:var(--dim)}dd{margin:0;text-align:right}
+.ok{color:var(--ok)}.lost{color:var(--bad);font-weight:700}
+#view{min-height:0}
+#gl{width:100%;height:100%;display:block;cursor:grab;touch-action:none}
+#help{position:absolute;left:12px;bottom:10px;color:var(--dim);pointer-events:none;font-size:12px}
+#tools{position:absolute;right:10px;top:10px;display:flex;gap:6px}
+#done{position:absolute;left:12px;top:12px;max-width:min(620px,calc(100% - 24px));max-height:70%;overflow:auto;padding:12px 14px;background:#1d2226f2;border:1px solid var(--line);border-radius:8px}
+#done pre{white-space:pre-wrap;font-size:12px;margin:0 0 8px}
+[hidden]{display:none!important}
+kbd{border:1px solid var(--line);border-radius:3px;padding:0 4px;font:inherit}
+@media(max-width:800px){body{height:auto;grid-template:auto auto 60vh/1fr}header{grid-column:1}#mapbox{height:280px;flex:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Karstos live mapping</h1>
+  <button id="auto">Autopilot</button>
+  <button id="pause">Pause</button>
+  <button id="save">Save PLY</button>
+  <button id="finish">Finish</button>
+  <button id="reset">Reset</button>
+  <span id="msg" role="status"></span>
+</header>
+<aside>
+  <div class="box"><h2>Phone camera (green: points already in the map)</h2><img id="cam" alt="Simulated phone camera view"></div>
+  <div class="box"><dl>
+    <dt>Tracking</dt><dd id="track">starting</dd>
+    <dt>Keyframes in map</dt><dd id="kf">0</dd>
+    <dt>3D points</dt><dd id="pts">0</dd>
+    <dt>Floor area seen</dt><dd id="area">0 m²</dd>
+    <dt title="Measured against the simulator">Rack faces seen (true)</dt><dd id="racks">0%</dd>
+    <dt title="Measured against the simulator">Position error (true)</dt><dd id="ate">–</dd>
+    <dt>Mapping time per keyframe</dt><dd id="ms">–</dd>
+  </dl></div>
+  <div class="box" id="mapbox"><h2>Top-down map (arrow: look here next)</h2><div class="in"><canvas id="map"></canvas></div></div>
+</aside>
+<main class="box" id="view">
+  <canvas id="gl"></canvas>
+  <div id="tools"><button id="follow" class="on">Follow phone</button><button id="top">Top view</button></div>
+  <div id="done" hidden><pre></pre><button id="closeDone">Close</button></div>
+  <div id="help"><kbd>W</kbd> <kbd>S</kbd> walk &nbsp; <kbd>A</kbd> <kbd>D</kbd> sidestep &nbsp; arrow keys turn and tilt &nbsp; drag to orbit &nbsp; scroll to zoom</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const post=u=>fetch(u,{method:'POST',headers:{'X-Karstos':'1'}});
+let st=null,grid=null,seenVersion=-1,doneShown=false,savedSeen=null,note='',noteUntil=0;
+
+// ---- controls
+const keys=new Set(),used=['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
+const ax=(a,b)=>(keys.has(a)?1:0)-(keys.has(b)?1:0);
+let wasDriving=false,seq=0;
+function drive(){
+  const f=ax('KeyW','KeyS'),s=ax('KeyD','KeyA'),t=ax('ArrowLeft','ArrowRight'),p=ax('ArrowUp','ArrowDown');
+  const any=!!(f||s||t||p);
+  seq=Math.max(seq+1,Date.now());
+  if(any||wasDriving)post(`/drive?f=${f}&s=${s}&t=${t}&p=${p}&n=${seq}`).catch(()=>{});
+  wasDriving=any;
+}
+addEventListener('keydown',e=>{if(!used.includes(e.code)||e.metaKey||e.ctrlKey)return;e.preventDefault();if(!keys.has(e.code)){keys.add(e.code);drive()}});
+addEventListener('keyup',e=>{if(keys.delete(e.code))drive()});
+addEventListener('blur',()=>{keys.clear();drive()});
+setInterval(drive,150);
+for(const n of['auto','pause','save','finish','reset'])$(n).onclick=async e=>{
+  e.currentTarget.blur();
+  if(n==='reset'&&!confirm('Start a new walk? The current one stays on disk up to its last save.'))return;
+  await post('/action?name='+n);
+  if(n==='reset'){seenVersion=-1;doneShown=false;savedSeen=null;$('done').hidden=true;cloudN=0;grid=null}
+};
+$('closeDone').onclick=()=>$('done').hidden=true;
+
+// ---- camera image: next request only after the last one arrived
+(function cam(){
+  const im=new Image();
+  im.onload=()=>{$('cam').src=im.src;setTimeout(cam,60)};
+  im.onerror=()=>setTimeout(cam,500);
+  im.src='/frame.jpg?'+performance.now();
+})();
+
+// ---- state
+async function poll(){
+  try{
+    st=await(await fetch('/state')).json();
+    if(st.version!==seenVersion){
+      seenVersion=st.version;
+      const[c,g]=await Promise.all([fetch('/cloud').then(r=>r.arrayBuffer()),fetch('/grid').then(r=>r.arrayBuffer())]);
+      setCloud(c);
+      const d=new DataView(g);
+      grid={w:d.getInt32(0,true),h:d.getInt32(4,true),x:d.getFloat32(8,true),y:d.getFloat32(12,true),cell:d.getFloat32(16,true),v:new Uint8Array(g,20)};
+    }
+    show();drawMap();
+  }catch(e){$('msg').textContent='The simulator is not responding. Is karstos_live still running?';$('msg').className='bad'}
+  setTimeout(poll,150);
+}
+function show(){
+  const T={start:['starting: step sideways','lost'],ok:['OK','ok'],vio:['no known points: motion only','lost'],lost:['LOST','lost']}[st.tracking];
+  $('track').textContent=T[0];$('track').className=T[1];
+  $('kf').textContent=st.registered+' / '+st.frames;
+  $('pts').textContent=st.points.toLocaleString('en');
+  $('area').textContent=st.area.toFixed(0)+' m²';
+  $('racks').textContent=(100*st.racks).toFixed(0)+'%';
+  $('ate').textContent=st.ate<0?'–':(100*st.ate).toFixed(1)+' cm';
+  $('ms').textContent=st.mapMs.toFixed(0)+' ms';
+  $('auto').classList.toggle('on',st.auto);$('pause').classList.toggle('on',st.paused);
+  $('pause').textContent=st.paused?'Resume':'Pause';
+  $('finish').disabled=st.phase===1;
+  if(savedSeen!==null&&st.saved>savedSeen){note='Saved '+st.out+'/twin_points.ply';noteUntil=Date.now()+6000}
+  savedSeen=st.saved;
+  let m='',bad=false;
+  if(st.error){m=st.error;bad=true}
+  else if(st.phase===1)m='Final optimization…';
+  else if(Date.now()<noteUntil)m=note;
+  else if(st.tracking==='lost'){m='Tracking lost: follow the arrow back to the last known place';bad=true}
+  else if(st.explored)m='Nothing left to explore. Press Finish to write the results.';
+  else if(st.tracking==='start')m='Step sideways (A or D) to start the map, or press Autopilot';
+  else if(st.queue>=3)m='Mapping is catching up…';
+  else if(st.goal&&!st.auto)m=direction();
+  $('msg').textContent=m;$('msg').className=bad?'bad':'';
+  if(st.phase===2&&!doneShown){doneShown=true;$('done').firstChild.textContent=st.report.trim()+'\n\nFiles: '+st.out;$('done').hidden=false}
+  if(st.phase!==2)doneShown=false;
+}
+function direction(){
+  const dx=st.goal.x-st.pose[0],dy=st.goal.y-st.pose[1],d=Math.hypot(dx,dy);
+  const want=d<.5?st.goal.yaw:Math.atan2(dy,dx);
+  const a=Math.atan2(Math.sin(want-st.pose[3]),Math.cos(want-st.pose[3]))*180/Math.PI;
+  const w=Math.abs(a)<25?'ahead':Math.abs(a)>150?'behind you':a>0?'to the left':'to the right';
+  return d<.5?`Unseen area ${w}: turn and look`:`Unseen area ${w}, ${d.toFixed(1)} m away`;
+}
+
+// ---- top-down map
+const COL=[[20,23,26],[52,61,67],[92,108,117],[176,92,60],[255,190,90]];
+const off=document.createElement('canvas');
+function drawMap(){
+  const c=$('map'),r=c.parentElement.getBoundingClientRect(),k=devicePixelRatio;
+  if(c.width!==Math.round(r.width*k)||c.height!==Math.round(r.height*k)){c.width=r.width*k;c.height=r.height*k}
+  const g=c.getContext('2d');g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,c.width,c.height);
+  if(!grid||!grid.w)return;
+  off.width=grid.w;off.height=grid.h;
+  const o=off.getContext('2d'),im=o.createImageData(grid.w,grid.h);
+  for(let y=0;y<grid.h;y++)for(let x=0;x<grid.w;x++){const q=COL[grid.v[y*grid.w+x]],i=4*((grid.h-1-y)*grid.w+x);im.data[i]=q[0];im.data[i+1]=q[1];im.data[i+2]=q[2];im.data[i+3]=255}
+  o.putImageData(im,0,0);
+  const s=.94*Math.min(c.width/grid.w,c.height/grid.h),ox=(c.width-s*grid.w)/2,oy=(c.height-s*grid.h)/2;
+  g.imageSmoothingEnabled=false;g.drawImage(off,ox,oy,s*grid.w,s*grid.h);
+  const X=x=>ox+(x-grid.x)/grid.cell*s,Y=y=>oy+(grid.h-(y-grid.y)/grid.cell)*s;
+  const line=(p,col,w,dash=[])=>{if(p.length<2)return;g.beginPath();p.forEach((q,i)=>i?g.lineTo(X(q[0]),Y(q[1])):g.moveTo(X(q[0]),Y(q[1])));g.strokeStyle=col;g.lineWidth=w*k;g.setLineDash(dash.map(v=>v*k));g.stroke();g.setLineDash([])};
+  line(st.path,'#7cc7ff',1.5);
+  if(st.goal){
+    line(st.goal.path.length?st.goal.path:[st.pose,[st.goal.x,st.goal.y]],'#ffffff',1.5,[4,4]);
+    arrow(g,X(st.goal.x),Y(st.goal.y),st.goal.yaw,12*k,st.tracking==='lost'?'#ff6b5e':'#ffffff');
+  }
+  arrow(g,X(st.pose[0]),Y(st.pose[1]),st.pose[3],10*k,'#5fd38a');
+}
+function arrow(g,x,y,yaw,s,col){g.save();g.translate(x,y);g.rotate(-yaw);g.beginPath();g.moveTo(s,0);g.lineTo(-s*.6,s*.6);g.lineTo(-s*.25,0);g.lineTo(-s*.6,-s*.6);g.closePath();g.fillStyle=col;g.strokeStyle='#14171a';g.lineWidth=s*.12;g.fill();g.stroke();g.restore()}
+
+// ---- 3D view
+const cv=$('gl'),gl=cv.getContext('webgl',{antialias:true});
+let prog,loc,bufP,bufC,bufL,cloudN=0;
+const cam3={az:-2.3,el:.75,dist:14,t:[0,0,1]};let follow=true;
+if(gl){
+  const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);return o};
+  prog=gl.createProgram();
+  gl.attachShader(prog,sh(gl.VERTEX_SHADER,'attribute vec3 p;attribute vec3 c;uniform mat4 m;uniform float s;varying vec3 v;void main(){gl_Position=m*vec4(p,1.);gl_PointSize=clamp(s/gl_Position.w,1.5,9.);v=c;}'));
+  gl.attachShader(prog,sh(gl.FRAGMENT_SHADER,'precision mediump float;varying vec3 v;void main(){gl_FragColor=vec4(v,1.);}'));
+  gl.linkProgram(prog);gl.useProgram(prog);
+  loc={p:gl.getAttribLocation(prog,'p'),c:gl.getAttribLocation(prog,'c'),m:gl.getUniformLocation(prog,'m'),s:gl.getUniformLocation(prog,'s')};
+  bufP=gl.createBuffer();bufC=gl.createBuffer();bufL=gl.createBuffer();
+  gl.enable(gl.DEPTH_TEST);gl.clearColor(.066,.078,.09,1);
+}else $('help').textContent='WebGL is not available in this browser, so the 3D view is off.';
+function setCloud(b){
+  if(!gl)return;
+  const n=new DataView(b).getInt32(0,true);
+  gl.bindBuffer(gl.ARRAY_BUFFER,bufP);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(b,4,3*n),gl.DYNAMIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER,bufC);gl.bufferData(gl.ARRAY_BUFFER,new Uint8Array(b,4+12*n,3*n),gl.DYNAMIC_DRAW);
+  cloudN=n;
+}
+const sub=(a,b)=>a.map((v,i)=>v-b[i]),dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],nrm=a=>{const l=Math.hypot(...a);return a.map(v=>v/l)};
+function matrix(){
+  const{az,el,dist,t}=cam3,e=[t[0]+dist*Math.cos(el)*Math.cos(az),t[1]+dist*Math.cos(el)*Math.sin(az),t[2]+dist*Math.sin(el)];
+  const z=nrm(sub(e,t)),x=nrm(cross([0,0,1],z)),y=cross(z,x),a=cv.width/cv.height,f=1.7,n=.05,r=300;
+  const V=[x[0],y[0],z[0],0,x[1],y[1],z[1],0,x[2],y[2],z[2],0,-dot(x,e),-dot(y,e),-dot(z,e),1];
+  const P=[f/a,0,0,0,0,f,0,0,0,0,(r+n)/(n-r),-1,0,0,2*r*n/(n-r),0],M=[];
+  for(let c=0;c<4;c++)for(let i=0;i<4;i++){let s=0;for(let k=0;k<4;k++)s+=P[k*4+i]*V[c*4+k];M[c*4+i]=s}
+  return M;
+}
+function lines(pts,col,mode){
+  gl.bindBuffer(gl.ARRAY_BUFFER,bufL);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(pts.flat()),gl.DYNAMIC_DRAW);
+  gl.vertexAttribPointer(loc.p,3,gl.FLOAT,false,0,0);gl.disableVertexAttribArray(loc.c);gl.vertexAttrib3f(loc.c,...col);
+  gl.drawArrays(mode,0,pts.length);
+}
+function frame(){
+  requestAnimationFrame(frame);
+  if(!gl)return;
+  const w=Math.round(cv.clientWidth*devicePixelRatio),h=Math.round(cv.clientHeight*devicePixelRatio);
+  if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
+  if(follow&&st)for(let i=0;i<3;i++)cam3.t[i]+=((i<2?st.pose[i]:1)-cam3.t[i])*.06;
+  gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  gl.uniformMatrix4fv(loc.m,false,matrix());gl.uniform1f(loc.s,h*.045);
+  gl.enableVertexAttribArray(loc.p);
+  if(cloudN){
+    gl.bindBuffer(gl.ARRAY_BUFFER,bufP);gl.vertexAttribPointer(loc.p,3,gl.FLOAT,false,0,0);
+    gl.enableVertexAttribArray(loc.c);gl.bindBuffer(gl.ARRAY_BUFFER,bufC);gl.vertexAttribPointer(loc.c,3,gl.UNSIGNED_BYTE,true,0,0);
+    gl.drawArrays(gl.POINTS,0,cloudN);
+  }
+  if(!st)return;
+  if(st.path.length>1)lines(st.path,[.49,.78,1],gl.LINE_STRIP);
+  const[x,y,z,a,p]=st.pose,f=[Math.cos(a)*Math.cos(p),Math.sin(a)*Math.cos(p),Math.sin(p)],r=[Math.sin(a),-Math.cos(a),0],u=cross(r,f),o=[x,y,z],L=.7;
+  const c=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>o.map((v,k)=>v+L*(f[k]+.667*i*r[k]+.5*j*u[k])));
+  const E=[];for(let i=0;i<4;i++)E.push(o,c[i],c[i],c[(i+1)%4]);
+  lines(E,[.37,.83,.54],gl.LINES);
+  if(st.goal){const g=st.goal,q=[g.x,g.y,z];lines([o,q,q,[g.x,g.y,.05]],[1,1,1],gl.LINES)}
+}
+let drag=null;
+cv.onpointerdown=e=>{drag=[e.clientX,e.clientY];cv.setPointerCapture(e.pointerId);cv.style.cursor='grabbing'};
+cv.onpointermove=e=>{if(!drag)return;cam3.az-=(e.clientX-drag[0])*.006;cam3.el=Math.max(-.2,Math.min(1.55,cam3.el+(e.clientY-drag[1])*.006));drag=[e.clientX,e.clientY]};
+cv.onpointerup=cv.onpointercancel=()=>{drag=null;cv.style.cursor=''};
+cv.addEventListener('wheel',e=>{e.preventDefault();cam3.dist=Math.max(1.5,Math.min(90,cam3.dist*Math.exp(e.deltaY*.0012)))},{passive:false});
+$('follow').onclick=e=>{follow=!follow;e.currentTarget.classList.toggle('on',follow);e.currentTarget.blur()};
+$('top').onclick=e=>{e.currentTarget.blur();cam3.el=1.55;cam3.az=-Math.PI/2;cam3.dist=30;follow=false;$('follow').classList.remove('on');if(grid&&grid.w)cam3.t=[grid.x+grid.w*grid.cell/2,grid.y+grid.h*grid.cell/2,0]};
+requestAnimationFrame(frame);poll();
+</script>
+</body>
+</html>

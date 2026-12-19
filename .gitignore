@@ -1,0 +1,7 @@
+build/
+out/
+data/
+CMakeUserPresets.json
+test_package/build/
+*.ply
+.DS_Store

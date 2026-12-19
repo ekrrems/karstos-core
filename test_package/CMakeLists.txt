@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.20)
+project(karstos_core_test LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 17)
+find_package(karstos-core REQUIRED)
+add_executable(example example.cpp)
+target_link_libraries(example PRIVATE karstos::core)

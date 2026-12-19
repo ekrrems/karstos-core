@@ -1,0 +1,149 @@
+# karstos-core
+
+C++ mapping core for Karstos: several cameras walk (or watch) a warehouse, and the system builds a metric 3D digital twin: camera poses, a colored point cloud, rack faces, aisles and storage levels.
+
+It is our own warehouse-specific SfM, built on open-source parts we control (OpenCV, Ceres, Eigen) and packaged with Conan.
+
+![top view](docs/twin_topdown.png)
+
+## What it does
+
+```
+camera videos / images  (N moving cameras + optional fixed CCTV, optional phone VIO poses)
+        |
+  features.cpp   SIFT, time-window pair selection, USAC essential-matrix check, tracks
+        |
+  sfm.cpp        two-view init -> PnP registration -> triangulation -> local/global BA
+        |        + prior gate: rejects PnP poses that jump to the wrong (look-alike) aisle
+  bundle.cpp     Ceres BA with 3 residuals:
+        |          reprojection  |  Manhattan line n.(R d) = 0  |  VIO camera-center prior
+  manhattan.cpp  lines -> interpretation planes -> orthogonal triad (H&Z ch. 8 as a residual)
+        |
+  twin.cpp       warehouse frame (X = aisle, Z = up), rack faces, aisles, levels, PLY + views
+  eval.cpp       accuracy vs ground truth
+```
+
+## Results on the synthetic warehouse
+
+Dataset: 2 aisles, 6 bays, 3 levels, 3 moving cameras (left, right, forward-swaying) + 2 fixed CCTV, 260 frames at 640x480. Simulated phone VIO drifts like a random walk (0.115 m RMS).
+
+| Setup | Camera position error | Rotation error (mean) | Rack faces | Levels |
+|---|---|---|---|---|
+| Raw phone VIO alone | 0.115 m RMSE | | | |
+| Plain SfM (no priors, no Manhattan), scale fitted | 0.056 m | 0.40 deg | 4/4 | 3/3 |
+| VIO priors only | 0.019 m | 0.43 deg | 4/4 | 3/3 |
+| **VIO priors + Manhattan (default)** | **0.016 m** (median 0.011 m) | **0.12 deg** | **4/4** | **3/3** |
+
+- 222/260 frames registered, 30.7k points, 0.27 px mean reprojection error, about 1.5 min on 2 CPU cores.
+- Aisle centers within 0.05 m, storage levels within 0.08 m (rack numbers are measured after aligning the map to ground truth).
+- Manhattan constraint: rotation error 3.5x lower when combined with priors. Without priors it improves rotation but not position on this dataset, so keep priors on.
+- The 2 fixed CCTV frames are **not** registered: from 3.6 m height looking down a full aisle they share too few matches, and a first version placed them in the wrong aisle (perceptual aliasing). Frames without a prior now need 80+ PnP inliers. CCTV calibration is a next step (see roadmap).
+
+Reproduce with `bash scripts/run_demo.sh`.
+
+![side view](docs/twin_side.png)
+![frames](docs/sample_frames.jpg)
+
+## Build
+
+**Conan (pinned, reproducible):**
+```bash
+pip install conan cmake ninja
+bash scripts/build.sh          # conan install + cmake preset + build + unit tests
+bash scripts/lock.sh           # once it builds: freeze versions -> commit conan.lock
+```
+The first build compiles OpenCV/Ceres from source if ConanCenter has no matching binary (15-30 min). If Conan rejects one of the `opencv/*` options in `conanfile.py` for your recipe revision, delete that line.
+
+**Homebrew (quick try, not pinned):**
+```bash
+bash scripts/build_brew.sh
+```
+
+Package check: `conan create .` builds the package and runs `test_package/`.
+
+## Run
+
+```bash
+# synthetic warehouse with ground truth
+build/Release/karstos_synth --out data/synth --cameras 3 --cctv 2 --aisles 2 --bays 6
+GLOG_minloglevel=2 build/Release/karstos_map --data data/synth --out out/full
+
+# your own videos (same-time recordings from several cameras)
+bash scripts/video_to_dataset.sh --out data/shelf --fps 2 --hfov 70 cam0=left.mov cam1=right.mov
+build/Release/karstos_map --data data/shelf --out out/shelf
+```
+(`build/` instead of `build/Release/` for the Homebrew build.)
+
+Outputs in `out/<name>/`: `poses.csv`, `twin_points.ply` (open in MeshLab/CloudCompare), `twin_topdown.png`, `twin_side.png`, `twin.yaml` (racks + stats), `report.txt`.
+
+Useful flags: `--no-manhattan`, `--no-priors`, `--prior-sigma 0.15`, `--manhattan-weight 0.5`, `--features 1500`, `--window 1.6`, `--exhaustive`. `KARSTOS_DEBUG=1` prints every registration.
+
+## Live simulator
+
+Walk a virtual phone through the simulated warehouse and watch the point cloud being built:
+
+```bash
+bash scripts/run_live.sh               # opens http://127.0.0.1:8765
+bash scripts/run_live.sh --autopilot   # explores by itself from the start
+build/Release/karstos_live --headless --seed 42   # no UI: explore, finish, write the results
+```
+
+- **Drive:** W/S walk, A/D sidestep, arrow keys turn and tilt. The arrow on the top-down map points to the best unseen area.
+- **Autopilot:** walks to unseen areas until none is worth the walk. A movement key takes control back.
+- **Save PLY** writes the current cloud; it is also saved every 20 keyframes. **Finish** runs a last optimization and writes everything.
+- Other layouts: `--aisles 3 --bays 8 --levels 4 --seed 5`.
+
+Each run gets its own folder `out/live/<time>/`: the usual map outputs, `explored.png` (the map the autopilot used) and `dataset/` (the recorded walk, which `karstos_map --data` can process again).
+
+How it works: `live.cpp` adds one keyframe per 0.25 m or 12 degrees, matches it with recent and nearby keyframes, checks every match against the VIO motion, and uses the same registration, triangulation and BA as the batch pipeline. `explore.cpp` builds a top-down grid from the phone's own map and picks the next view. Neither reads the simulator's ground truth; "rack faces seen" and "position error" on the page do, for display only.
+
+![live simulator](docs/live.png)
+
+Autopilot on three layouts (2 aisles, 6 bays, 3 levels; `--headless`), each ending by itself:
+
+| Seed | Walk | Keyframes in map | Rack faces seen | Position error (RMSE) | VIO alone | Faces / levels found |
+|---|---|---|---|---|---|---|
+| 7 | 221 m | 943/1188 | 84% | 0.018 m | 0.188 m | 4/4, 3/3 |
+| 42 | 254 m | 1082/1370 | 90% | 0.011 m | 0.149 m | 4/4, 3/3 |
+| 3 | 353 m | 1487/1921 | 91% | 0.014 m | 0.242 m | 4/4, 3/3 |
+
+- What is missed is mostly the lowest (0.3 m) and highest (above 3.5 m) shelf areas.
+- Keyframes facing plain walls have too few features and stay out of the map; VIO bridges them.
+- The simulated VIO drifts in position only. Real ARKit heading drifts too, which is not tested yet.
+- On one recorded 238-keyframe walk, batch `karstos_map` registered only 21 frames: it has no VIO bridging.
+
+## Dataset format (the Karstos frame format)
+
+```
+cameras.yaml   id, width, height, fx, fy, cx, cy, k1, k2, p1, p2, k3  (per camera)
+frames.csv     frame_id,camera_id,timestamp,image,has_prior,px,py,pz,qw,qx,qy,qz
+images/
+```
+The prior is the camera pose in the world (center + world_from_camera quaternion), e.g. from ARKit. World Z is up. Anything that can write this format (phone app, robot, drone, CCTV export) plugs into the same pipeline.
+
+Real-data notes:
+- Intrinsics matter. `video_to_dataset.sh` guesses them from the field of view; calibrate each camera (OpenCV checkerboard) for real use. In a test where one camera's focal length was guessed 14% too short, only about half of the frames registered.
+- Without priors the scale is arbitrary. Metric scale comes from VIO priors (ARKit capture app, next step).
+
+## Layout
+
+```
+include/karstos/   types, dataset, geometry, synth, features, manhattan, bundle, sfm, twin, eval, live, explore, report
+src/               implementations
+apps/              karstos_synth, karstos_map, karstos_eval, karstos_live (page: apps/live/)
+tests/             unit tests (ctest)
+test_package/      Conan consumer test
+scripts/           build, lock, brew build, demo, live simulator, video -> dataset
+```
+
+## Roadmap
+
+1. **ARKit capture app**: record frames + metric poses + LiDAR depth straight into this format.
+2. **CCTV calibration**: phone walk near each fixed camera, then localize the CCTV frame against the map.
+3. **Slot grid**: bays from uprights (x-periodicity) + levels + faces -> addressable `aisle/bay/level/position`.
+4. **Pallet/label detection** -> slot table -> WMS comparison report.
+5. **GTSAM backend** (custom factors, incremental iSAM2) behind the same `bundle.hpp` interface.
+
+## Licenses of dependencies
+
+OpenCV (Apache 2.0), Ceres (BSD), Eigen (MPL2, header-only use). All fine for a closed commercial product; keep their notices. SIFT's patent expired in 2020.
