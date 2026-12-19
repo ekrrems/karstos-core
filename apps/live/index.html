@@ -32,6 +32,12 @@ dt{color:var(--dim)}dd{margin:0;text-align:right}
 #gl{width:100%;height:100%;display:block;cursor:grab;touch-action:none}
 #help{position:absolute;left:12px;bottom:10px;color:var(--dim);pointer-events:none;font-size:12px}
 #tools{position:absolute;right:10px;top:10px;display:flex;gap:6px}
+#labels{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+#labels button{position:absolute;left:0;top:0;pointer-events:auto;padding:2px 8px;font-size:12px;border-color:#c58bff;white-space:nowrap}
+#labels button.on{background:#c58bff;border-color:#c58bff;color:#1c0a2e}
+#cctv{position:absolute;right:10px;bottom:10px;width:min(380px,45%);background:var(--panel);border:1px solid #c58bff;border-radius:8px;overflow:hidden}
+#cctv h2{font-size:12px;margin:0;padding:6px 10px;color:var(--dim)}
+#cctv img{display:block;width:100%;aspect-ratio:4/3;background:#000}
 #done{position:absolute;left:12px;top:12px;max-width:min(620px,calc(100% - 24px));max-height:70%;overflow:auto;padding:12px 14px;background:#1d2226f2;border:1px solid var(--line);border-radius:8px}
 #done pre{white-space:pre-wrap;font-size:12px;margin:0 0 8px}
 [hidden]{display:none!important}
@@ -64,7 +70,9 @@ kbd{border:1px solid var(--line);border-radius:3px;padding:0 4px;font:inherit}
 </aside>
 <main class="box" id="view">
   <canvas id="gl"></canvas>
-  <div id="tools"><button id="follow" class="on">Follow phone</button><button id="top">Top view</button></div>
+  <div id="tools"><button id="follow" class="on">Follow phone</button><button id="top">Top view</button><button id="over" title="Show the building, the fixed cameras and where the phone took its pictures">Warehouse view</button></div>
+  <div id="labels" hidden></div>
+  <div id="cctv" hidden><h2 id="cctvName"></h2><img id="cctvImg" alt="Live view of the selected fixed camera"></div>
   <div id="done" hidden><pre></pre><button id="closeDone">Close</button></div>
   <div id="help"><kbd>W</kbd> <kbd>S</kbd> walk &nbsp; <kbd>A</kbd> <kbd>D</kbd> sidestep &nbsp; arrow keys turn and tilt &nbsp; drag to orbit &nbsp; scroll to zoom</div>
 </main>
@@ -92,7 +100,7 @@ for(const n of['auto','pause','save','finish','reset'])$(n).onclick=async e=>{
   e.currentTarget.blur();
   if(n==='reset'&&!confirm('Start a new walk? The current one stays on disk up to its last save.'))return;
   await post('/action?name='+n);
-  if(n==='reset'){seenVersion=-1;doneShown=false;savedSeen=null;$('done').hidden=true;cloudN=0;grid=null}
+  if(n==='reset'){seenVersion=-1;doneShown=false;savedSeen=null;$('done').hidden=true;cloudN=0;grid=null;loadLayout()}
 };
 $('closeDone').onclick=()=>$('done').hidden=true;
 
@@ -166,10 +174,22 @@ function drawMap(){
   const o=off.getContext('2d'),im=o.createImageData(grid.w,grid.h);
   for(let y=0;y<grid.h;y++)for(let x=0;x<grid.w;x++){const q=COL[grid.v[y*grid.w+x]],i=4*((grid.h-1-y)*grid.w+x);im.data[i]=q[0];im.data[i+1]=q[1];im.data[i+2]=q[2];im.data[i+3]=255}
   o.putImageData(im,0,0);
-  const s=.94*Math.min(c.width/grid.w,c.height/grid.h),ox=(c.width-s*grid.w)/2,oy=(c.height-s*grid.h)/2;
-  g.imageSmoothingEnabled=false;g.drawImage(off,ox,oy,s*grid.w,s*grid.h);
-  const X=x=>ox+(x-grid.x)/grid.cell*s,Y=y=>oy+(grid.h-(y-grid.y)/grid.cell)*s;
+  // shown area in meters: what is mapped so far, or the whole building in the warehouse view
+  let x0=grid.x,y0=grid.y,x1=x0+grid.w*grid.cell,y1=y0+grid.h*grid.cell;
+  if(overview&&layout){const w=layout.walls;x0=Math.min(x0,w[0]);y0=Math.min(y0,w[1]);x1=Math.max(x1,w[2]);y1=Math.max(y1,w[3])}
+  const s=.94*Math.min(c.width/(x1-x0),c.height/(y1-y0)),ox=(c.width-s*(x1-x0))/2,oy=(c.height-s*(y1-y0))/2;
+  const X=x=>ox+(x-x0)*s,Y=y=>oy+(y1-y)*s;
+  g.imageSmoothingEnabled=false;g.drawImage(off,X(grid.x),Y(grid.y+grid.h*grid.cell),s*grid.w*grid.cell,s*grid.h*grid.cell);
   const line=(p,col,w,dash=[])=>{if(p.length<2)return;g.beginPath();p.forEach((q,i)=>i?g.lineTo(X(q[0]),Y(q[1])):g.moveTo(X(q[0]),Y(q[1])));g.strokeStyle=col;g.lineWidth=w*k;g.setLineDash(dash.map(v=>v*k));g.stroke();g.setLineDash([])};
+  if(overview&&layout){
+    g.save();g.beginPath();g.rect(ox,oy,s*(x1-x0),s*(y1-y0));g.clip();
+    const w=layout.walls;g.strokeStyle='#5c6b75';g.lineWidth=k;g.strokeRect(X(w[0]),Y(w[3]),s*(w[2]-w[0]),s*(w[3]-w[1]));
+    g.strokeStyle='#8c5c33';for(const q of layout.racks)g.strokeRect(X(q[0]),Y(q[3]),s*(q[2]-q[0]),s*(q[3]-q[1]));
+    layout.cameras.forEach((q,i)=>{const h=Math.atan(layout.tanX),R=9*s,x=X(q[0]),y=Y(q[1]);
+      g.beginPath();g.moveTo(x,y);g.arc(x,y,R,-q[3]-h,-q[3]+h);g.closePath();g.fillStyle=i===cctvSel?'#c58bff55':'#c58bff26';g.fill();
+      g.beginPath();g.arc(x,y,4*k,0,7);g.fillStyle='#c58bff';g.fill()});
+    g.restore();
+  }
   line(st.path,'#7cc7ff',1.5);
   if(st.goal){
     line(st.goal.path.length?st.goal.path:[st.pose,[st.goal.x,st.goal.y]],'#ffffff',1.5,[4,4]);
@@ -230,13 +250,64 @@ function frame(){
     gl.drawArrays(gl.POINTS,0,cloudN);
   }
   if(!st)return;
-  if(st.path.length>1)lines(st.path,[.49,.78,1],gl.LINE_STRIP);
-  const[x,y,z,a,p]=st.pose,f=[Math.cos(a)*Math.cos(p),Math.sin(a)*Math.cos(p),Math.sin(p)],r=[Math.sin(a),-Math.cos(a),0],u=cross(r,f),o=[x,y,z],L=.7;
-  const c=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>o.map((v,k)=>v+L*(f[k]+.667*i*r[k]+.5*j*u[k])));
-  const E=[];for(let i=0;i<4;i++)E.push(o,c[i],c[i],c[(i+1)%4]);
-  lines(E,[.37,.83,.54],gl.LINES);
+  if(st.path.length>1)lines(st.path.map(q=>q.slice(0,3)),[.49,.78,1],gl.LINE_STRIP);
+  if(overview&&layout)drawOverview();
+  const z=st.pose[2],o=st.pose.slice(0,3);
+  lines(frustum(st.pose,overview?1.4:.7,.667,.5),[.37,.83,.54],gl.LINES);
   if(st.goal){const g=st.goal,q=[g.x,g.y,z];lines([o,q,q,[g.x,g.y,.05]],[1,1,1],gl.LINES)}
 }
+// the outline of a camera at [x,y,z,yaw,pitch]
+function frustum([x,y,z,a,p],L,tx,ty){
+  const f=[Math.cos(a)*Math.cos(p),Math.sin(a)*Math.cos(p),Math.sin(p)],r=[Math.sin(a),-Math.cos(a),0],u=cross(r,f),o=[x,y,z],E=[];
+  const c=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>o.map((v,k)=>v+L*(f[k]+tx*i*r[k]+ty*j*u[k])));
+  for(let i=0;i<4;i++)E.push(o,c[i],c[i],c[(i+1)%4]);
+  return E;
+}
+
+// ---- warehouse view: the real building, its fixed cameras and where the phone took pictures
+let overview=false,layout=null,cctvSel=0,building=[],shelves=[];
+async function loadLayout(){
+  layout=await(await fetch('/layout')).json();
+  const box=(x0,y0,x1,y1,z0,z1)=>{const c=[[x0,y0],[x1,y0],[x1,y1],[x0,y1]],E=[];c.forEach((q,i)=>{const n=c[(i+1)%4];E.push([...q,z0],[...n,z0],[...q,z1],[...n,z1],[...q,z0],[...q,z1])});return E};
+  const w=layout.walls;building=box(w[0],w[1],w[2],w[3],0,w[4]);shelves=[];
+  for(const[x0,y0,x1,y1]of layout.racks){
+    shelves.push(...box(x0,y0,x1,y1,0,layout.rackHeight));
+    for(let l=1;l<=layout.levels;l++)for(const y of[y0,y1])shelves.push([x0,y,l*layout.levelHeight],[x1,y,l*layout.levelHeight]);
+    for(let x=0;x<x1;x+=layout.bayWidth)for(const y of[y0,y1])shelves.push([x,y,0],[x,y,layout.rackHeight]);
+  }
+  const L=$('labels');L.replaceChildren(...layout.cameras.map((q,i)=>{const b=document.createElement('button');b.textContent='CCTV '+(i+1);b.onclick=()=>{b.blur();pick(i)};return b}));
+  pick(0);
+}
+function pick(i){
+  cctvSel=i;[...$('labels').children].forEach((b,k)=>b.classList.toggle('on',k===i));
+  $('cctvName').textContent=`CCTV ${i+1} live (green box: where the phone is, also behind racks)`;
+  $('cctv').hidden=!overview||!layout.cameras.length;
+}
+function drawOverview(){
+  lines(building,[.36,.42,.46],gl.LINES);lines(shelves,[.55,.36,.2],gl.LINES);
+  const n=Math.max(1,Math.ceil(st.path.length/150)),E=[];
+  for(let i=0;i<st.path.length;i+=n)E.push(...frustum(st.path[i],.35,.667,.5));
+  if(E.length)lines(E,[.3,.5,.68],gl.LINES);
+  const M=matrix(),W=cv.clientWidth,H=cv.clientHeight;
+  layout.cameras.forEach((q,i)=>{
+    lines(frustum(q,i===cctvSel?4:2,layout.tanX,layout.tanY),i===cctvSel?[.85,.65,1]:[.6,.4,.8],gl.LINES);
+    const c=[0,1,3].map(r=>M[r]*q[0]+M[4+r]*q[1]+M[8+r]*(q[2]+.35)+M[12+r]),b=$('labels').children[i];
+    b.hidden=c[2]<=0;b.style.transform=`translate(${(c[0]/c[2]+1)*W/2}px,${(1-c[1]/c[2])*H/2}px) translate(-50%,-100%)`;
+  });
+}
+$('over').onclick=e=>{
+  e.currentTarget.blur();overview=!overview;e.currentTarget.classList.toggle('on',overview);
+  $('labels').hidden=!overview;$('cctv').hidden=!overview||!layout||!layout.cameras.length;$('help').hidden=overview;
+  follow=!overview;$('follow').classList.toggle('on',follow);
+  if(overview&&layout){const w=layout.walls;cam3.t=[(w[0]+w[2])/2,(w[1]+w[3])/2,0];cam3.az=-Math.PI/2-.5;cam3.el=.85;cam3.dist=.95*Math.hypot(w[2]-w[0],w[3]-w[1])}
+  else cam3.dist=14;
+};
+(function watch(){
+  if(!overview||!layout||!layout.cameras.length)return setTimeout(watch,200);
+  const im=new Image();im.onload=()=>{$('cctvImg').src=im.src;setTimeout(watch,250)};im.onerror=()=>setTimeout(watch,1000);
+  im.src=`/cctv.jpg?i=${cctvSel}&t=${performance.now()}`;
+})();
+loadLayout().catch(()=>setTimeout(()=>location.reload(),2000));
 let drag=null;
 cv.onpointerdown=e=>{drag=[e.clientX,e.clientY];cv.setPointerCapture(e.pointerId);cv.style.cursor='grabbing'};
 cv.onpointermove=e=>{if(!drag)return;cam3.az-=(e.clientX-drag[0])*.006;cam3.el=Math.max(-.2,Math.min(1.55,cam3.el+(e.clientY-drag[1])*.006));drag=[e.clientX,e.clientY]};

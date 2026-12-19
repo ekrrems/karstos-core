@@ -45,6 +45,9 @@ class SynthWorld {
   const std::vector<double>& aisleY() const;
   const std::vector<double>& faceY() const;  // ground-truth rack faces
   double rackLength() const;                 // racks span x = [0, rackLength()]
+  double rackHeight() const;
+  double wallHeight() const;
+  Pose cctvPose(int i) const;  // fixed cameras high at the aisle ends: near ends first, then far ends
   void saveRacksGt(const std::string& path) const;
 
  private:

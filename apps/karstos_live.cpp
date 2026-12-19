@@ -100,6 +100,9 @@ class Session {
         for (double z = 0.3; z < H; z += 0.3)
           patches_.push_back({{x, world_.faceY()[f], z}, f % 2 == 0 ? 1.0 : -1.0, false});
     snap_ = std::make_shared<Snapshot>();
+    cctv_ = cam_;
+    cctv_.id = "cctv";
+    cctv_.fx = cctv_.fy = 0.65 * cctv_.width;
   }
   ~Session() { stop(); }
 
@@ -329,6 +332,40 @@ class Session {
     return jpeg_;
   }
   std::string stateJson() const;
+
+  // ---------- fixed cameras: for the overview only, the map never uses them ----------
+  int cctvCount() const { return sp_.fixed_cameras; }
+  std::string layoutJson() const;
+  // What fixed camera i sees now, with the person carrying the phone drawn in.
+  std::string cctvJpeg(int i) const {
+    const Pose pose = world_.cctvPose(i);
+    cv::Mat img = world_.render(cctv_, pose, 0);
+    Eigen::Vector2d at;
+    {
+      std::lock_guard<std::mutex> lk(view_mtx_);
+      at = true_at_;
+    }
+    int x0 = img.cols, y0 = img.rows, x1 = 0, y1 = 0;
+    bool front = true;
+    for (int k = 0; k < 8; ++k) {
+      const Eigen::Vector3d X(at.x() + (k & 1 ? 0.25 : -0.25), at.y() + (k & 2 ? 0.25 : -0.25), k & 4 ? 1.75 : 0.0);
+      Eigen::Vector2d uv;
+      if (pose.toCamera(X).z() < 0.3 || !projectPoint(cctv_, pose, X, uv)) {
+        front = false;
+        break;
+      }
+      x0 = std::min(x0, int(uv.x())), x1 = std::max(x1, int(uv.x()));
+      y0 = std::min(y0, int(uv.y())), y1 = std::max(y1, int(uv.y()));
+    }
+    if (front && x1 > 0 && y1 > 0 && x0 < img.cols && y0 < img.rows) {
+      cv::rectangle(img, {x0, y0}, {x1, y1}, {138, 211, 95}, 2, cv::LINE_AA);
+      cv::putText(img, "phone", {std::max(2, x0), std::max(16, y0 - 6)}, cv::FONT_HERSHEY_SIMPLEX, 0.55, {138, 211, 95}, 2,
+                  cv::LINE_AA);
+    }
+    std::vector<uchar> buf;
+    cv::imencode(".jpg", img, buf, {cv::IMWRITE_JPEG_QUALITY, 80});
+    return std::string(buf.begin(), buf.end());
+  }
 
   // numbers for the headless summary
   double walked() const { return walked_; }
@@ -570,12 +607,13 @@ class Session {
     std::lock_guard<std::mutex> lk(view_mtx_);
     jpeg_.assign(buf.begin(), buf.end());
     ui_pose_ = {c.x(), c.y(), c.z(), yawOf(me), pitchOf(me)};
+    true_at_ = {x_, y_};
   }
 
   SynthParams sp_;
   SynthWorld world_;
   std::string out_;
-  CameraModel cam_;
+  CameraModel cam_, cctv_;
   // simulator state (simulation thread)
   double x_ = 0, y_ = 0, yaw_ = 0, pitch_ = 0, time_ = 0, nod_ = 0, last_kf_time_ = 0;
   std::atomic<double> walked_{0};
@@ -608,6 +646,7 @@ class Session {
   double cmd_seq_ = 0;
   std::string error_, jpeg_;
   std::array<double, 5> ui_pose_{};
+  Eigen::Vector2d true_at_{0, 0};
   std::atomic<bool> auto_{false}, paused_{false};
   std::atomic<int> phase_{0}, saved_{0};  // phase: 0 mapping, 1 finishing, 2 finished
   std::atomic<double> fps_{0}, render_ms_{0};
@@ -622,6 +661,26 @@ std::string jsonEscape(const std::string& s) {
     else if (static_cast<unsigned char>(c) >= 32) o += c;
   }
   return o;
+}
+
+std::string Session::layoutJson() const {
+  std::ostringstream o;
+  const Rect2 w = world_.walls();
+  o << "{\"walls\":[" << w.x0 << ',' << w.y0 << ',' << w.x1 << ',' << w.y1 << ',' << world_.wallHeight()
+    << "],\"rackHeight\":" << world_.rackHeight() << ",\"levels\":" << sp_.levels << ",\"levelHeight\":" << sp_.level_height
+    << ",\"bayWidth\":" << sp_.bay_width << ",\"racks\":[";
+  for (size_t i = 0; i < world_.racks().size(); ++i) {
+    const Rect2& r = world_.racks()[i];
+    o << (i ? "," : "") << '[' << r.x0 << ',' << r.y0 << ',' << r.x1 << ',' << r.y1 << ']';
+  }
+  o << "],\"tanX\":" << cctv_.cx / cctv_.fx << ",\"tanY\":" << cctv_.cy / cctv_.fy << ",\"cameras\":[";
+  for (int i = 0; i < cctvCount(); ++i) {
+    const Pose p = world_.cctvPose(i);
+    const Eigen::Vector3d c = p.center();
+    o << (i ? "," : "") << '[' << c.x() << ',' << c.y() << ',' << c.z() << ',' << yawOf(p) << ',' << pitchOf(p) << ']';
+  }
+  o << "]}";
+  return o.str();
 }
 
 std::string Session::stateJson() const {
@@ -668,7 +727,8 @@ std::string Session::stateJson() const {
     o << "null";
   o << ",\"path\":[";
   for (size_t i = 0; i < s->path.size(); ++i)
-    o << (i ? "," : "") << '[' << s->path[i].x() << ',' << s->path[i].y() << ',' << s->path[i].z() << ']';
+    o << (i ? "," : "") << '[' << s->path[i].x() << ',' << s->path[i].y() << ',' << s->path[i].z() << ',' << s->views[i].yaw << ',' << s->views[i].pitch
+      << ']';
   o << "]}";
   return o.str();
 }
@@ -743,7 +803,8 @@ int main(int argc, char** argv) {
         "  --autopilot      start exploring immediately\n"
         "  --headless       no UI: explore on autopilot, then write the results\n"
         "  --max-frames 1500  headless safety limit\n"
-        "  --aisles 2 --bays 6 --levels 3 --seed 7   warehouse layout\n");
+        "  --aisles 2 --bays 6 --levels 3 --seed 7   warehouse layout\n"
+        "  --cctv 4         fixed cameras shown in the warehouse view (default: both ends of every aisle)\n");
     return 0;
   }
   if (!a.has("verbose")) std::cerr.setstate(std::ios::failbit);  // Ceres (miniglog) logs every step to cerr
@@ -751,6 +812,7 @@ int main(int argc, char** argv) {
   sp.aisles = std::clamp(a.i("aisles", sp.aisles), 1, 6);
   sp.bays = std::clamp(a.i("bays", sp.bays), 1, 12);
   sp.levels = std::clamp(a.i("levels", sp.levels), 1, 5);
+  sp.fixed_cameras = std::clamp(a.i("cctv", 2 * sp.aisles), 0, 2 * sp.aisles);
   sp.seed = unsigned(a.i("seed", int(sp.seed)));
   const std::string base = a.str("out", "out/live");
   try {
@@ -791,6 +853,17 @@ int main(int argc, char** argv) {
     });
     srv.Get("/state", [&](const httplib::Request&, httplib::Response& r) {
       r.set_content(get()->stateJson(), "application/json");
+    });
+    srv.Get("/layout", [&](const httplib::Request&, httplib::Response& r) {
+      r.set_content(get()->layoutJson(), "application/json");
+    });
+    srv.Get("/cctv.jpg", [&](const httplib::Request& q, httplib::Response& r) {
+      const auto s = get();
+      const int i = std::atoi(q.get_param_value("i").c_str());
+      if (i < 0 || i >= s->cctvCount())
+        r.status = 404;
+      else
+        r.set_content(s->cctvJpeg(i), "image/jpeg");
     });
     // little-endian: int32 n, n * float32[3], n * uint8[3]
     srv.Get("/cloud", [&](const httplib::Request&, httplib::Response& r) {

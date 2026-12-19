@@ -128,6 +128,8 @@ struct Scene {
   }
 };
 
+constexpr double kWallHeight = 6.0;
+
 void buildWarehouse(Scene& sc, const SynthParams& p) {
   const double L = p.bays * p.bay_width;
   const double d = p.rack_depth, A = p.aisle_width;
@@ -230,7 +232,7 @@ void buildWarehouse(Scene& sc, const SynthParams& p) {
       sc.quads.push_back(q);
     }
   // walls (inward facing), 1.5 m tiles, 6 m high
-  const double wh = 6.0, wt = 1.5;
+  const double wh = kWallHeight, wt = 1.5;
   auto wallTex = [&] {
     cv::Mat t = sc.noiseTex(128, 128, cv::Scalar(200, 200, 195), 8);
     if (sc.uni(0, 1) < 0.35)
@@ -352,12 +354,14 @@ Eigen::Matrix3d lookRotation(double yaw, double pitch) {
 
 struct SynthWorld::Impl {
   Scene sc;
+  double rack_height = 0;
 };
 
 SynthWorld::SynthWorld(const SynthParams& p) : impl_(new Impl) {
   impl_->sc.rng.seed(p.seed);
   cv::setRNGSeed(int(p.seed));
   buildWarehouse(impl_->sc, p);
+  impl_->rack_height = p.levels * p.level_height + 0.3;
 }
 SynthWorld::~SynthWorld() = default;
 
@@ -380,6 +384,16 @@ Rect2 SynthWorld::walls() const { return impl_->sc.walls; }
 const std::vector<double>& SynthWorld::aisleY() const { return impl_->sc.aisle_y; }
 const std::vector<double>& SynthWorld::faceY() const { return impl_->sc.face_y; }
 double SynthWorld::rackLength() const { return impl_->sc.x_max; }
+
+double SynthWorld::rackHeight() const { return impl_->rack_height; }
+double SynthWorld::wallHeight() const { return kWallHeight; }
+
+Pose SynthWorld::cctvPose(int i) const {
+  const std::vector<double>& ya = impl_->sc.aisle_y;
+  const bool start = (i / ya.size()) % 2 == 0;
+  const Eigen::Vector3d C(start ? -2.5 : impl_->sc.x_max + 2.5, ya[i % ya.size()] + 0.4, 3.6);
+  return Pose::fromCenter(lookRotation(start ? 0.0 : M_PI, -0.28), C);
+}
 
 void SynthWorld::saveRacksGt(const std::string& path) const {
   const Scene& sc = impl_->sc;
@@ -458,12 +472,8 @@ int generateSynthWarehouse(const SynthParams& p, const std::string& out_dir) {
 
   // fixed cameras: one frame each at t=0, mounted high at aisle ends looking down the aisle
   for (int f = 0; f < p.fixed_cameras; ++f) {
-    int k = nm + f;
-    double ya = aisle_y[f % aisle_y.size()];
-    bool start = (f / aisle_y.size()) % 2 == 0;
-    Eigen::Vector3d C(start ? -2.5 : L + 2.5, ya + 0.4, 3.6);
-    Pose pose = Pose::fromCenter(lookRotation(start ? 0.0 : M_PI, -0.28), C);
-    emit(k, 0.0, pose, false, C);
+    const Pose pose = world.cctvPose(f);
+    emit(nm + f, 0.0, pose, false, pose.center());
   }
 
   const int steps = int(cum.back() / p.step) + 1;

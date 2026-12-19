@@ -47,6 +47,13 @@ static void testCollision() {
   CHECK(w.blocked(1.0, 0.5 * (r.y0 + r.y1), 0.25), "inside a rack is blocked");
   CHECK(w.blocked(1.0, r.y1 + 0.2, 0.25) && !w.blocked(1.0, r.y1 + 0.3, 0.25), "body radius is kept from a rack");
   CHECK(w.blocked(w.walls().x1 + 1, w.aisleY()[0], 0.25), "outside the walls is blocked");
+  bool inside = true;
+  for (int i = 0; i < 2 * p.aisles; ++i) {
+    const Pose c = w.cctvPose(i);
+    inside = inside && !w.blocked(c.center().x(), c.center().y(), 0) &&
+             c.toCamera({w.rackLength() / 2, w.aisleY()[i % p.aisles], 1.0}).z() > 0;
+  }
+  CHECK(inside, "fixed cameras hang inside the building and look along their aisle");
 }
 
 // A 10 x 4 m room with a dividing wall at x = 5 that leaves a gap at y > 2.6.
