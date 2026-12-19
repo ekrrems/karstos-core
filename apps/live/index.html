@@ -6,78 +6,153 @@
 <link rel="icon" href="data:,">
 <title>Karstos live mapping</title>
 <style>
-:root{--bg:#14171a;--panel:#1d2226;--line:#333b41;--text:#e8ecee;--dim:#a0abb2;--accent:#ffb02e;--ok:#5fd38a;--bad:#ff6b5e}
+/* Shared structure. Below 900px every design is one scrolling column. */
 *{box-sizing:border-box}
-body{margin:0;height:100vh;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,sans-serif;display:grid;grid-template:auto 1fr/minmax(300px,30vw) 1fr;gap:8px;padding:8px}
-header{grid-column:1/3;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-h1{font-size:16px;margin:0 12px 0 4px}
-button{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 13px;font:inherit;cursor:pointer}
-button:hover{border-color:var(--dim)}
-button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-button.on{background:var(--accent);border-color:var(--accent);color:#1a1200;font-weight:600}
-button:disabled{opacity:.5;cursor:default}
-#msg{color:var(--dim);margin-left:auto;text-align:right;max-width:60ch}
-#msg.bad{color:var(--bad)}
-aside{display:flex;flex-direction:column;gap:8px;min-height:0;overflow:auto}
-.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden;position:relative}
-.box h2{font-size:12px;font-weight:600;margin:0;padding:6px 10px;color:var(--dim)}
-#cam{display:block;width:100%;aspect-ratio:4/3;background:#000}
-#map{display:block;width:100%;height:100%}
-#mapbox{flex:1;min-height:200px;display:flex;flex-direction:column}
-#mapbox .in{flex:1;min-height:0}
-dl{display:grid;grid-template-columns:1fr auto;gap:3px 12px;margin:0;padding:8px 10px;font-variant-numeric:tabular-nums}
-dt{color:var(--dim)}dd{margin:0;text-align:right}
-.ok{color:var(--ok)}.lost{color:var(--bad);font-weight:700}
-#view{min-height:0}
-#gl{width:100%;height:100%;display:block;cursor:grab;touch-action:none}
-#help{position:absolute;left:12px;bottom:10px;color:var(--dim);pointer-events:none;font-size:12px}
-#tools{position:absolute;right:10px;top:10px;display:flex;gap:6px}
-#labels{position:absolute;inset:0;overflow:hidden;pointer-events:none}
-#labels button{position:absolute;left:0;top:0;pointer-events:auto;padding:2px 8px;font-size:12px;border-color:#c58bff;white-space:nowrap}
-#labels button.on{background:#c58bff;border-color:#c58bff;color:#1c0a2e}
-#cctv{position:absolute;right:10px;bottom:10px;width:min(380px,45%);background:var(--panel);border:1px solid #c58bff;border-radius:8px;overflow:hidden}
-#cctv h2{font-size:12px;margin:0;padding:6px 10px;color:var(--dim)}
-#cctv img{display:block;width:100%;aspect-ratio:4/3;background:#000}
-#done{position:absolute;left:12px;top:12px;max-width:min(620px,calc(100% - 24px));max-height:70%;overflow:auto;padding:12px 14px;background:#1d2226f2;border:1px solid var(--line);border-radius:8px}
-#done pre{white-space:pre-wrap;font-size:12px;margin:0 0 8px}
 [hidden]{display:none!important}
-kbd{border:1px solid var(--line);border-radius:3px;padding:0 4px;font:inherit}
-@media(max-width:800px){body{height:auto;grid-template:auto auto 60vh/1fr}header{grid-column:1}#mapbox{height:280px;flex:none}}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.35 var(--font)}
+h1,h2,dl,dd,figure{margin:0}
+h1{font-size:20px}
+h2{font-size:14px;font-weight:600}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 14px}
+.set{display:flex;flex-wrap:wrap}
+button{font:inherit;color:var(--ink);background:var(--paper);border:1.5px solid var(--edge);border-radius:0;padding:7px 14px;cursor:pointer}
+.set button+button{margin-left:-1.5px}
+button:hover{background:var(--hover)}
+button:focus-visible{outline:3px solid var(--focus);outline-offset:2px;position:relative;z-index:1}
+button.on{background:var(--on);color:var(--onInk)}
+button.on+button.on{border-left-color:var(--paper)}
+button:disabled{opacity:.5;cursor:default}
+#msg{flex:1 1 220px;min-width:0}
+#msg.bad,.lost{color:var(--bad);font-weight:700}
+.ok{color:var(--ok)}
+#picker{font-size:13px;align-items:center}
+#picker span{margin-right:8px}
+#picker button{padding:4px 9px}
+#camfig,#mapbox,#view{position:relative;background:var(--paper);overflow:hidden}
+#camfig h2,#mapbox h2{padding:8px 12px}
+#cam{display:block;width:100%;aspect-ratio:4/3;object-fit:cover}
+#mapbox{display:flex;flex-direction:column;height:300px}
+#mapbox .in{flex:1;min-height:0}
+#map{display:block;width:100%;height:100%}
+#stats{background:var(--paper);display:flex;flex-wrap:wrap;gap:10px 24px;padding:10px 14px;font-variant-numeric:tabular-nums}
+#stats dt{font-size:13px;color:var(--soft)}
+#stats dd{font-size:19px;white-space:nowrap}
+#view{height:65vh}
+#gl{display:block;width:100%;height:100%;cursor:grab;touch-action:none}
+#tools{position:absolute;right:12px;top:12px}
+#help{position:absolute;left:14px;bottom:12px;font-size:13px;color:var(--soft);background:var(--paper);padding:3px 8px;pointer-events:none}
+#labels{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+#labels button{position:absolute;left:0;top:0;pointer-events:auto;padding:1px 7px;font-size:13px;white-space:nowrap;border-color:var(--cctv);color:var(--cctv)}
+#labels button.on{background:var(--cctv);color:#fff}
+#cctv{position:absolute;right:12px;bottom:12px;width:min(360px,45%);background:var(--paper);border:1.5px solid var(--cctv)}
+#cctv h2{font-size:13px;padding:6px 10px}
+#cctv img{display:block;width:100%;aspect-ratio:4/3}
+#done{position:absolute;left:12px;top:12px;max-width:min(620px,calc(100% - 24px));max-height:80%;overflow:auto;padding:16px;background:var(--paper);border:1.5px solid var(--edge);z-index:2}
+#done pre{font:13px/1.45 ui-monospace,Menlo,monospace;white-space:pre-wrap;margin:0 0 12px}
+
+/* 1 Drawing: one sheet, ruled lines, numbers in the title block */
+[data-design="1"]{--font:"Avenir Next Condensed","Arial Narrow",sans-serif;--bg:#dde5e6;--paper:#f3f7f6;--ink:#16324f;--soft:#4d6880;--edge:#16324f;--hover:#dfe9ee;--on:#16324f;--onInk:#f3f7f6;--focus:#c2331f;--ok:#16324f;--bad:#b92a17;--cctv:#1d6f8f}
+[data-design="1"] body{font-size:17px}
+[data-design="1"] header{background:var(--paper)}
+[data-design="1"] #stats dd{font-size:23px;font-weight:500}
+
+/* 2 Warehouse: concrete, safety green, sign-sized numbers */
+[data-design="2"]{--font:"Helvetica Neue",Helvetica,Arial,sans-serif;--bg:#c4c8c4;--paper:#dde0dc;--ink:#17201b;--soft:#48544c;--edge:#17201b;--hover:#f1f3f0;--on:#f6c700;--onInk:#17201b;--focus:#0057b8;--ok:#00583f;--bad:#a81c0c;--cctv:#0057b8}
+[data-design="2"] header{background:#00583f;color:#fff}
+[data-design="2"] header button{border-color:#00583f;margin-left:0;font-weight:700}
+[data-design="2"] h1{font-size:28px;font-weight:800;letter-spacing:-.02em}
+[data-design="2"] #msg.bad{color:#ffd84a}
+[data-design="2"] #stats dd{font-weight:800;letter-spacing:-.03em;font-size:30px;line-height:1.1}
+
+/* 3 Phone first: the camera is the screen, maps are insets */
+[data-design="3"]{--font:"Gill Sans","Gill Sans MT",Calibri,sans-serif;--bg:#fff;--paper:#fff;--ink:#1c1c28;--soft:#5b5b6b;--edge:#1c1c28;--hover:#ebe9f7;--on:#3a2fb0;--onInk:#fff;--focus:#e0007a;--ok:#3a2fb0;--bad:#c4004f;--cctv:#a3005c}
+[data-design="3"] body{font-size:16px}
+[data-design="3"] #stats dd{font-size:18px;font-weight:600}
+
+@media(min-width:900px){
+  body{height:100vh;overflow:hidden;display:grid}
+  aside{display:contents}
+  header{grid-area:head;flex-wrap:nowrap}.set{flex-wrap:nowrap;flex:none}h1{flex:none}
+  #camfig{grid-area:cam}#stats{grid-area:stats}#mapbox{grid-area:map;height:auto;min-height:0}#view{grid-area:view;height:auto;min-height:0}
+
+  [data-design="1"]{background:var(--bg)}
+  [data-design="1"] body{margin:14px;height:calc(100vh - 28px);background:var(--ink);border:2px solid var(--ink);gap:2px;grid-template:"cam view" auto "map view" minmax(0,1fr) "stats stats" auto "head head" auto/clamp(260px,24vw,360px) minmax(0,1fr)}
+  [data-design="1"] #stats{display:grid;grid-template-columns:1.7fr repeat(6,1fr);gap:2px;padding:0;background:var(--ink)}
+  [data-design="1"] #stats div{background:var(--paper);padding:5px 12px 7px}
+
+  [data-design="2"] body{gap:6px;grid-template:"head head" auto "stats stats" auto "view map" minmax(0,1fr) "view cam" auto/minmax(0,1fr) clamp(300px,31vw,480px)}
+  [data-design="2"] #stats{display:grid;grid-template-columns:1.8fr repeat(6,1fr);background:none;padding:10px 14px 6px}
+  [data-design="2"] #stats dd{font-size:clamp(22px,2.6vw,40px)}
+  [data-design="2"] #camfig h2{position:absolute;z-index:1;background:var(--paper)}
+  [data-design="2"] #cam{aspect-ratio:16/10}
+
+  [data-design="3"] body{display:block;position:relative}
+  [data-design="3"] #camfig{position:absolute;inset:56px 42vw 74px 0}
+  [data-design="3"] #camfig h2{display:none}
+  [data-design="3"] #cam{height:100%;aspect-ratio:auto}
+  [data-design="3"] #stats{position:absolute;inset:0 0 auto;height:56px;z-index:3;flex-wrap:nowrap;justify-content:space-between;align-items:center;padding:0 20px}
+  [data-design="3"] #stats dt{font-size:12.5px}
+  [data-design="3"] #view{position:absolute;z-index:1;right:0;top:56px;width:42vw;height:calc(100vh - 130px)}
+  [data-design="3"] #mapbox{position:absolute;z-index:2;left:20px;bottom:94px;width:24vw;height:34vh}
+  [data-design="3"] header{position:absolute;z-index:3;inset:auto 0 0;height:74px;background:var(--paper)}
+  [data-design="3"] .over #view{inset:56px 0 74px 0;width:auto;height:auto;z-index:0}
+  [data-design="3"] .over #camfig{z-index:2;inset:76px auto auto 20px;width:24vw;height:18vw;outline:2px solid var(--ink)}
+  [data-design="3"] .over #mapbox{outline:2px solid var(--ink)}
+  [data-design="3"] #help{display:none}
+}
+@media(min-width:900px) and (max-width:1180px){button{padding:6px 9px}header{gap:8px 10px}#picker span{display:none}[data-design] #stats dt{font-size:12px}[data-design="1"] #stats dd{font-size:18px}[data-design="2"] #stats dd{font-size:20px}[data-design="3"] #stats dd{font-size:15px}}
 </style>
 </head>
 <body>
 <header>
-  <h1>Karstos live mapping</h1>
-  <button id="auto">Autopilot</button>
-  <button id="pause">Pause</button>
-  <button id="save">Save PLY</button>
-  <button id="finish">Finish</button>
-  <button id="reset">Reset</button>
+  <h1>Karstos</h1>
+  <div class="set"><button id="auto">Autopilot</button><button id="pause">Pause</button></div>
+  <div class="set"><button id="save">Save PLY</button><button id="finish">Finish</button><button id="reset">Reset</button></div>
   <span id="msg" role="status"></span>
+  <div class="set" id="picker"><span>Design</span><button>1</button><button>2</button><button>3</button></div>
 </header>
 <aside>
-  <div class="box"><h2>Phone camera (green: points already in the map)</h2><img id="cam" alt="Simulated phone camera view"></div>
-  <div class="box"><dl>
-    <dt>Tracking</dt><dd id="track">starting</dd>
-    <dt>Keyframes in map</dt><dd id="kf">0</dd>
-    <dt>3D points</dt><dd id="pts">0</dd>
-    <dt>Floor area seen</dt><dd id="area">0 m²</dd>
-    <dt title="Measured against the simulator">Rack faces seen (true)</dt><dd id="racks">0%</dd>
-    <dt title="Measured against the simulator">Position error (true)</dt><dd id="ate">–</dd>
-    <dt>Mapping time per keyframe</dt><dd id="ms">–</dd>
-  </dl></div>
-  <div class="box" id="mapbox"><h2>Top-down map (arrow: look here next)</h2><div class="in"><canvas id="map"></canvas></div></div>
+  <div id="camfig"><h2>Phone camera</h2><img id="cam" alt="Simulated phone camera view. Green dots are points already in the map."></div>
+  <dl id="stats">
+    <div><dt>Tracking</dt><dd id="track">starting</dd></div>
+    <div><dt title="Measured against the simulator">Rack faces seen</dt><dd id="racks">0%</dd></div>
+    <div><dt>3D points</dt><dd id="pts">0</dd></div>
+    <div><dt>Keyframes in map</dt><dd id="kf">0</dd></div>
+    <div><dt>Floor area seen</dt><dd id="area">0 m²</dd></div>
+    <div><dt title="Measured against the simulator">Position error</dt><dd id="ate">–</dd></div>
+    <div><dt>Time per keyframe</dt><dd id="ms">–</dd></div>
+  </dl>
+  <div id="mapbox"><h2>Floor plan</h2><div class="in"><canvas id="map"></canvas></div></div>
 </aside>
-<main class="box" id="view">
+<main id="view">
   <canvas id="gl"></canvas>
-  <div id="tools"><button id="follow" class="on">Follow phone</button><button id="top">Top view</button><button id="over" title="Show the building, the fixed cameras and where the phone took its pictures">Warehouse view</button></div>
+  <div id="tools" class="set"><button id="follow" class="on">Follow phone</button><button id="top">Top view</button><button id="over" title="Show the building, the fixed cameras and where the phone took its pictures">Warehouse view</button></div>
   <div id="labels" hidden></div>
   <div id="cctv" hidden><h2 id="cctvName"></h2><img id="cctvImg" alt="Live view of the selected fixed camera"></div>
   <div id="done" hidden><pre></pre><button id="closeDone">Close</button></div>
-  <div id="help"><kbd>W</kbd> <kbd>S</kbd> walk &nbsp; <kbd>A</kbd> <kbd>D</kbd> sidestep &nbsp; arrow keys turn and tilt &nbsp; drag to orbit &nbsp; scroll to zoom</div>
+  <div id="help">W S walk, A D sidestep, arrow keys turn and tilt. Drag to orbit, scroll to zoom.</div>
 </main>
 <script>
 const $=id=>document.getElementById(id);
+
+// ---- designs under review: colors the canvases need; everything else is in the stylesheet
+// cells: unknown, open, open and seen, solid, solid and scanned
+const DESIGNS={
+  1:{clear:'#f3f7f6',gain:.8,cells:['#f3f7f6','#dbe5e8','#c3d3da','#7d97ab','#16324f'],path:'#2a78a8',frames:'#8fb4c9',phone:'#c2331f',goal:'#c2331f',lost:'#c2331f',wall:'#16324f',rack:'#9aabb8',cctv:'#1d6f8f',cctvOff:'#7fb0c2',rim:'#f3f7f6'},
+  2:{clear:'#dde0dc',gain:.74,cells:['#dde0dc','#eceeea','#ffffff','#8b9690','#00583f'],path:'#17201b',frames:'#7b8a81',phone:'#a81c0c',goal:'#0057b8',lost:'#a81c0c',wall:'#17201b',rack:'#8f9a93',cctv:'#0057b8',cctvOff:'#7a9fc6',rim:'#ffffff'},
+  3:{clear:'#ffffff',gain:.82,cells:['#ffffff','#f0eff8','#dedbf3','#a29cc9','#3a2fb0'],path:'#e0007a',frames:'#eaa3c8',phone:'#1c1c28',goal:'#e0007a',lost:'#c4004f',wall:'#1c1c28',rack:'#b5b3c4',cctv:'#a3005c',cctvOff:'#d08fb3',rim:'#ffffff'}};
+const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)),gl3=h=>rgb(h).map(v=>v/255);
+let D;
+function setDesign(n){
+  if(!DESIGNS[n])n=1;
+  D=DESIGNS[n];document.documentElement.dataset.design=n;
+  try{localStorage.design=n}catch{}
+  [...$('picker').querySelectorAll('button')].forEach((b,i)=>b.classList.toggle('on',i+1==n));
+}
+let saved;try{saved=localStorage.design}catch{}
+setDesign(new URLSearchParams(location.search).get('design')||saved||1);
+[...$('picker').querySelectorAll('button')].forEach((b,i)=>b.onclick=()=>{b.blur();setDesign(i+1);if(st)drawMap()});
+
 const post=u=>fetch(u,{method:'POST',headers:{'X-Karstos':'1'}});
 let st=null,grid=null,seenVersion=-1,doneShown=false,savedSeen=null,note='',noteUntil=0;
 
@@ -128,7 +203,7 @@ async function poll(){
   setTimeout(poll,150);
 }
 function show(){
-  const T={start:['starting: step sideways','lost'],ok:['OK','ok'],vio:['no known points: motion only','lost'],lost:['LOST','lost']}[st.tracking];
+  const T={start:['starting',''],ok:['OK','ok'],vio:['motion only','lost'],lost:['LOST','lost']}[st.tracking];
   $('track').textContent=T[0];$('track').className=T[1];
   $('kf').textContent=st.registered+' / '+st.frames;
   $('pts').textContent=st.points.toLocaleString('en');
@@ -163,7 +238,6 @@ function direction(){
 }
 
 // ---- top-down map
-const COL=[[20,23,26],[52,61,67],[92,108,117],[176,92,60],[255,190,90]];
 const off=document.createElement('canvas');
 function drawMap(){
   const c=$('map'),r=c.parentElement.getBoundingClientRect(),k=devicePixelRatio;
@@ -171,7 +245,7 @@ function drawMap(){
   const g=c.getContext('2d');g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,c.width,c.height);
   if(!grid||!grid.w)return;
   off.width=grid.w;off.height=grid.h;
-  const o=off.getContext('2d'),im=o.createImageData(grid.w,grid.h);
+  const COL=D.cells.map(rgb),o=off.getContext('2d'),im=o.createImageData(grid.w,grid.h);
   for(let y=0;y<grid.h;y++)for(let x=0;x<grid.w;x++){const q=COL[grid.v[y*grid.w+x]],i=4*((grid.h-1-y)*grid.w+x);im.data[i]=q[0];im.data[i+1]=q[1];im.data[i+2]=q[2];im.data[i+3]=255}
   o.putImageData(im,0,0);
   // shown area in meters: what is mapped so far, or the whole building in the warehouse view
@@ -183,21 +257,21 @@ function drawMap(){
   const line=(p,col,w,dash=[])=>{if(p.length<2)return;g.beginPath();p.forEach((q,i)=>i?g.lineTo(X(q[0]),Y(q[1])):g.moveTo(X(q[0]),Y(q[1])));g.strokeStyle=col;g.lineWidth=w*k;g.setLineDash(dash.map(v=>v*k));g.stroke();g.setLineDash([])};
   if(overview&&layout){
     g.save();g.beginPath();g.rect(ox,oy,s*(x1-x0),s*(y1-y0));g.clip();
-    const w=layout.walls;g.strokeStyle='#5c6b75';g.lineWidth=k;g.strokeRect(X(w[0]),Y(w[3]),s*(w[2]-w[0]),s*(w[3]-w[1]));
-    g.strokeStyle='#8c5c33';for(const q of layout.racks)g.strokeRect(X(q[0]),Y(q[3]),s*(q[2]-q[0]),s*(q[3]-q[1]));
+    const w=layout.walls;g.strokeStyle=D.wall;g.lineWidth=k;g.strokeRect(X(w[0]),Y(w[3]),s*(w[2]-w[0]),s*(w[3]-w[1]));
+    g.strokeStyle=D.rack;for(const q of layout.racks)g.strokeRect(X(q[0]),Y(q[3]),s*(q[2]-q[0]),s*(q[3]-q[1]));
     layout.cameras.forEach((q,i)=>{const h=Math.atan(layout.tanX),R=9*s,x=X(q[0]),y=Y(q[1]);
-      g.beginPath();g.moveTo(x,y);g.arc(x,y,R,-q[3]-h,-q[3]+h);g.closePath();g.fillStyle=i===cctvSel?'#c58bff55':'#c58bff26';g.fill();
-      g.beginPath();g.arc(x,y,4*k,0,7);g.fillStyle='#c58bff';g.fill()});
+      g.beginPath();g.moveTo(x,y);g.arc(x,y,R,-q[3]-h,-q[3]+h);g.closePath();g.fillStyle=D.cctv+(i===cctvSel?'55':'26');g.fill();
+      g.beginPath();g.arc(x,y,4*k,0,7);g.fillStyle=D.cctv;g.fill()});
     g.restore();
   }
-  line(st.path,'#7cc7ff',1.5);
+  line(st.path,D.path,1.5);
   if(st.goal){
-    line(st.goal.path.length?st.goal.path:[st.pose,[st.goal.x,st.goal.y]],'#ffffff',1.5,[4,4]);
-    arrow(g,X(st.goal.x),Y(st.goal.y),st.goal.yaw,12*k,st.tracking==='lost'?'#ff6b5e':'#ffffff');
+    line(st.goal.path.length?st.goal.path:[st.pose,[st.goal.x,st.goal.y]],D.goal,1.5,[4,4]);
+    arrow(g,X(st.goal.x),Y(st.goal.y),st.goal.yaw,12*k,st.tracking==='lost'?D.lost:D.goal);
   }
-  arrow(g,X(st.pose[0]),Y(st.pose[1]),st.pose[3],10*k,'#5fd38a');
+  arrow(g,X(st.pose[0]),Y(st.pose[1]),st.pose[3],11*k,D.phone);
 }
-function arrow(g,x,y,yaw,s,col){g.save();g.translate(x,y);g.rotate(-yaw);g.beginPath();g.moveTo(s,0);g.lineTo(-s*.6,s*.6);g.lineTo(-s*.25,0);g.lineTo(-s*.6,-s*.6);g.closePath();g.fillStyle=col;g.strokeStyle='#14171a';g.lineWidth=s*.12;g.fill();g.stroke();g.restore()}
+function arrow(g,x,y,yaw,s,col){g.save();g.translate(x,y);g.rotate(-yaw);g.beginPath();g.moveTo(s,0);g.lineTo(-s*.6,s*.6);g.lineTo(-s*.25,0);g.lineTo(-s*.6,-s*.6);g.closePath();g.fillStyle=col;g.strokeStyle=D.rim;g.lineWidth=s*.16;g.fill();g.stroke();g.restore()}
 
 // ---- 3D view
 const cv=$('gl'),gl=cv.getContext('webgl',{antialias:true});
@@ -207,11 +281,11 @@ if(gl){
   const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);return o};
   prog=gl.createProgram();
   gl.attachShader(prog,sh(gl.VERTEX_SHADER,'attribute vec3 p;attribute vec3 c;uniform mat4 m;uniform float s;varying vec3 v;void main(){gl_Position=m*vec4(p,1.);gl_PointSize=clamp(s/gl_Position.w,1.5,9.);v=c;}'));
-  gl.attachShader(prog,sh(gl.FRAGMENT_SHADER,'precision mediump float;varying vec3 v;void main(){gl_FragColor=vec4(v,1.);}'));
+  gl.attachShader(prog,sh(gl.FRAGMENT_SHADER,'precision mediump float;varying vec3 v;uniform float g;void main(){float l=dot(v,vec3(.333));gl_FragColor=vec4(g<1.?clamp(mix(vec3(l),v,1.9),0.,1.)*g:v,1.);}'));
   gl.linkProgram(prog);gl.useProgram(prog);
-  loc={p:gl.getAttribLocation(prog,'p'),c:gl.getAttribLocation(prog,'c'),m:gl.getUniformLocation(prog,'m'),s:gl.getUniformLocation(prog,'s')};
+  loc={p:gl.getAttribLocation(prog,'p'),c:gl.getAttribLocation(prog,'c'),m:gl.getUniformLocation(prog,'m'),s:gl.getUniformLocation(prog,'s'),g:gl.getUniformLocation(prog,'g')};
   bufP=gl.createBuffer();bufC=gl.createBuffer();bufL=gl.createBuffer();
-  gl.enable(gl.DEPTH_TEST);gl.clearColor(.066,.078,.09,1);
+  gl.enable(gl.DEPTH_TEST);
 }else $('help').textContent='WebGL is not available in this browser, so the 3D view is off.';
 function setCloud(b){
   if(!gl)return;
@@ -241,20 +315,21 @@ function frame(){
   const w=Math.round(cv.clientWidth*devicePixelRatio),h=Math.round(cv.clientHeight*devicePixelRatio);
   if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
   if(follow&&st)for(let i=0;i<3;i++)cam3.t[i]+=((i<2?st.pose[i]:1)-cam3.t[i])*.06;
-  gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  gl.clearColor(...gl3(D.clear),1);gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   gl.uniformMatrix4fv(loc.m,false,matrix());gl.uniform1f(loc.s,h*.045);
   gl.enableVertexAttribArray(loc.p);
   if(cloudN){
     gl.bindBuffer(gl.ARRAY_BUFFER,bufP);gl.vertexAttribPointer(loc.p,3,gl.FLOAT,false,0,0);
     gl.enableVertexAttribArray(loc.c);gl.bindBuffer(gl.ARRAY_BUFFER,bufC);gl.vertexAttribPointer(loc.c,3,gl.UNSIGNED_BYTE,true,0,0);
-    gl.drawArrays(gl.POINTS,0,cloudN);
+    gl.uniform1f(loc.g,D.gain);gl.drawArrays(gl.POINTS,0,cloudN);
   }
+  gl.uniform1f(loc.g,1);
   if(!st)return;
-  if(st.path.length>1)lines(st.path.map(q=>q.slice(0,3)),[.49,.78,1],gl.LINE_STRIP);
+  if(st.path.length>1)lines(st.path.map(q=>q.slice(0,3)),gl3(D.path),gl.LINE_STRIP);
   if(overview&&layout)drawOverview();
   const z=st.pose[2],o=st.pose.slice(0,3);
-  lines(frustum(st.pose,overview?1.4:.7,.667,.5),[.37,.83,.54],gl.LINES);
-  if(st.goal){const g=st.goal,q=[g.x,g.y,z];lines([o,q,q,[g.x,g.y,.05]],[1,1,1],gl.LINES)}
+  lines(frustum(st.pose,overview?1.4:.7,.667,.5),gl3(D.phone),gl.LINES);
+  if(st.goal){const g=st.goal,q=[g.x,g.y,z];lines([o,q,q,[g.x,g.y,.05]],gl3(D.goal),gl.LINES)}
 }
 // the outline of a camera at [x,y,z,yaw,pitch]
 function frustum([x,y,z,a,p],L,tx,ty){
@@ -280,23 +355,23 @@ async function loadLayout(){
 }
 function pick(i){
   cctvSel=i;[...$('labels').children].forEach((b,k)=>b.classList.toggle('on',k===i));
-  $('cctvName').textContent=`CCTV ${i+1} live (green box: where the phone is, also behind racks)`;
+  $('cctvName').textContent=`CCTV ${i+1}, live. The box marks the phone, even behind racks.`;
   $('cctv').hidden=!overview||!layout.cameras.length;
 }
 function drawOverview(){
-  lines(building,[.36,.42,.46],gl.LINES);lines(shelves,[.55,.36,.2],gl.LINES);
+  lines(building,gl3(D.wall),gl.LINES);lines(shelves,gl3(D.rack),gl.LINES);
   const n=Math.max(1,Math.ceil(st.path.length/150)),E=[];
   for(let i=0;i<st.path.length;i+=n)E.push(...frustum(st.path[i],.35,.667,.5));
-  if(E.length)lines(E,[.3,.5,.68],gl.LINES);
+  if(E.length)lines(E,gl3(D.frames),gl.LINES);
   const M=matrix(),W=cv.clientWidth,H=cv.clientHeight;
   layout.cameras.forEach((q,i)=>{
-    lines(frustum(q,i===cctvSel?4:2,layout.tanX,layout.tanY),i===cctvSel?[.85,.65,1]:[.6,.4,.8],gl.LINES);
+    lines(frustum(q,i===cctvSel?4:2,layout.tanX,layout.tanY),gl3(i===cctvSel?D.cctv:D.cctvOff),gl.LINES);
     const c=[0,1,3].map(r=>M[r]*q[0]+M[4+r]*q[1]+M[8+r]*(q[2]+.35)+M[12+r]),b=$('labels').children[i];
     b.hidden=c[2]<=0;b.style.transform=`translate(${(c[0]/c[2]+1)*W/2}px,${(1-c[1]/c[2])*H/2}px) translate(-50%,-100%)`;
   });
 }
 $('over').onclick=e=>{
-  e.currentTarget.blur();overview=!overview;e.currentTarget.classList.toggle('on',overview);
+  e.currentTarget.blur();overview=!overview;document.body.classList.toggle('over',overview);e.currentTarget.classList.toggle('on',overview);
   $('labels').hidden=!overview;$('cctv').hidden=!overview||!layout||!layout.cameras.length;$('help').hidden=overview;
   follow=!overview;$('follow').classList.toggle('on',follow);
   if(overview&&layout){const w=layout.walls;cam3.t=[(w[0]+w[2])/2,(w[1]+w[3])/2,0];cam3.az=-Math.PI/2-.5;cam3.el=.85;cam3.dist=.95*Math.hypot(w[2]-w[0],w[3]-w[1])}
