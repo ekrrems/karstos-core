@@ -47,15 +47,15 @@ button:disabled{opacity:.5;cursor:default}
 #done{position:absolute;left:12px;top:12px;max-width:min(620px,calc(100% - 24px));max-height:80%;overflow:auto;padding:16px;background:var(--paper);border:1.5px solid var(--edge);z-index:2}
 #done pre{font:13px/1.45 ui-monospace,Menlo,monospace;white-space:pre-wrap;margin:0 0 12px}
 
-/* Warehouse signage: green and yellow, sign-sized numbers, white working areas */
-:root{--font:"Helvetica Neue",Helvetica,Arial,sans-serif;--bg:#00583f;--paper:#fff;--ink:#17201b;--soft:#4c5851;--edge:#17201b;--hover:#e6efe9;--on:#f6c700;--onInk:#17201b;--focus:#0057b8;--ok:#00583f;--bad:#b3200e;--cctv:#0057b8}
-header{color:#fff}
-header button{border-color:#00583f;margin-left:0;font-weight:700}
+/* Karstos colors from the logo: near-black, off-white, orange. Sign-sized numbers, white working areas */
+:root{--font:"Helvetica Neue",Helvetica,Arial,sans-serif;--bg:#15171a;--paper:#fff;--ink:#15171a;--soft:#555a5f;--edge:#15171a;--hover:#e9eaea;--on:#ff5a1f;--onInk:#15171a;--focus:#0057b8;--ok:#15171a;--bad:#b3200e;--cctv:#0057b8}
+header{color:#eceeec}
+header button{border-color:#15171a;margin-left:0;font-weight:700}
 header{padding:0 14px 0 0}
 h1{display:flex;align-items:center;gap:12px;font-size:24px;font-weight:400;letter-spacing:-.01em;white-space:nowrap}
 h1 span{font-weight:800}h1 b{font-weight:400}
 h1 svg{width:62px;height:62px;display:block}
-#msg.bad{color:#ffd84a}
+#msg.bad{color:#ffb199}
 #stats{align-items:end}
 #stats dd{font-size:20px;font-weight:700}
 #stats .main dd{font-size:34px;font-weight:800;letter-spacing:-.03em;line-height:1.05}
@@ -114,7 +114,7 @@ let st=null,grid=null,seenVersion=-1,doneShown=false,savedSeen=null,note='',note
 
 // colors the canvases need; everything else is in the stylesheet
 // cells: unknown, open, open and seen, solid, solid and scanned
-const D={clear:'#ffffff',gain:.8,cells:['#ffffff','#e3ebe6','#cfe0d7','#8d9c94','#00583f'],path:'#17201b',frames:'#86a597',phone:'#b3200e',goal:'#0057b8',lost:'#b3200e',wall:'#17201b',rack:'#a9b3ad',cctv:'#0057b8',cctvOff:'#8fb0d2',rim:'#ffffff'};
+const D={clear:'#ffffff',gain:.8,cells:['#ffffff','#eceeec','#d9dcdb','#a3a8a9','#15171a'],path:'#15171a',frames:'#a3a8a9',phone:'#ff5a1f',goal:'#0057b8',lost:'#b3200e',wall:'#15171a',rack:'#b4b8b8',cctv:'#0057b8',cctvOff:'#8fb0d2',rim:'#ffffff'};
 const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)),gl3=h=>rgb(h).map(v=>v/255);
 
 // ---- controls
