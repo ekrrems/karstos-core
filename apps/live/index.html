@@ -40,7 +40,7 @@ button:disabled{opacity:.5;cursor:default}
 #view{height:65vh}
 #gl{display:block;width:100%;height:100%;cursor:grab;touch-action:none}
 #tools{position:absolute;right:12px;top:12px}
-#help{position:absolute;left:14px;bottom:12px;font-size:13px;color:var(--soft);background:var(--paper);padding:3px 8px;pointer-events:none}
+#help{position:absolute;max-width:calc(100% - 28px);left:14px;bottom:12px;font-size:13px;color:var(--soft);background:var(--paper);padding:3px 8px;pointer-events:none}
 #labels{position:absolute;inset:0;overflow:hidden;pointer-events:none}
 #labels button{position:absolute;left:0;top:0;pointer-events:auto;padding:1px 7px;font-size:13px;white-space:nowrap;border-color:var(--cctv);color:var(--cctv)}
 #labels button.on{background:var(--cctv);color:#fff}
@@ -49,12 +49,6 @@ button:disabled{opacity:.5;cursor:default}
 #cctv img{display:block;width:100%;aspect-ratio:4/3}
 #done{position:absolute;left:12px;top:12px;max-width:min(620px,calc(100% - 24px));max-height:80%;overflow:auto;padding:16px;background:var(--paper);border:1.5px solid var(--edge);z-index:2}
 #done pre{font:13px/1.45 ui-monospace,Menlo,monospace;white-space:pre-wrap;margin:0 0 12px}
-
-/* 1 Drawing: one sheet, ruled lines, numbers in the title block */
-[data-design="1"]{--font:"Avenir Next Condensed","Arial Narrow",sans-serif;--bg:#dde5e6;--paper:#f3f7f6;--ink:#16324f;--soft:#4d6880;--edge:#16324f;--hover:#dfe9ee;--on:#16324f;--onInk:#f3f7f6;--focus:#c2331f;--ok:#16324f;--bad:#b92a17;--cctv:#1d6f8f}
-[data-design="1"] body{font-size:17px}
-[data-design="1"] header{background:var(--paper)}
-[data-design="1"] #stats dd{font-size:23px;font-weight:500}
 
 /* 2 Warehouse: concrete, safety green, sign-sized numbers */
 [data-design="2"]{--font:"Helvetica Neue",Helvetica,Arial,sans-serif;--bg:#c4c8c4;--paper:#dde0dc;--ink:#17201b;--soft:#48544c;--edge:#17201b;--hover:#f1f3f0;--on:#f6c700;--onInk:#17201b;--focus:#0057b8;--ok:#00583f;--bad:#a81c0c;--cctv:#0057b8}
@@ -69,22 +63,36 @@ button:disabled{opacity:.5;cursor:default}
 [data-design="3"] body{font-size:16px}
 [data-design="3"] #stats dd{font-size:18px;font-weight:600}
 
+/* 4 Common ground: the signage and numbers of 2, the big camera and white space of 3 */
+[data-design="4"]{--font:"Helvetica Neue",Helvetica,Arial,sans-serif;--bg:#00583f;--paper:#fff;--ink:#17201b;--soft:#4c5851;--edge:#17201b;--hover:#e6efe9;--on:#f6c700;--onInk:#17201b;--focus:#0057b8;--ok:#00583f;--bad:#b3200e;--cctv:#0057b8}
+[data-design="4"] header{color:#fff}
+[data-design="4"] header button{border-color:#00583f;margin-left:0;font-weight:700}
+[data-design="4"] h1{font-size:28px;font-weight:800;letter-spacing:-.02em}
+[data-design="4"] #msg.bad{color:#ffd84a}
+[data-design="4"] #stats{align-items:end}
+[data-design="4"] #stats dd{font-size:20px;font-weight:700}
+[data-design="4"] #stats .main dd{font-size:34px;font-weight:800;letter-spacing:-.03em;line-height:1.05}
+
 @media(min-width:900px){
   body{height:100vh;overflow:hidden;display:grid}
   aside{display:contents}
   header{grid-area:head;flex-wrap:nowrap}.set{flex-wrap:nowrap;flex:none}h1{flex:none}
   #camfig{grid-area:cam}#stats{grid-area:stats}#mapbox{grid-area:map;height:auto;min-height:0}#view{grid-area:view;height:auto;min-height:0}
 
-  [data-design="1"]{background:var(--bg)}
-  [data-design="1"] body{margin:14px;height:calc(100vh - 28px);background:var(--ink);border:2px solid var(--ink);gap:2px;grid-template:"cam view" auto "map view" minmax(0,1fr) "stats stats" auto "head head" auto/clamp(260px,24vw,360px) minmax(0,1fr)}
-  [data-design="1"] #stats{display:grid;grid-template-columns:1.7fr repeat(6,1fr);gap:2px;padding:0;background:var(--ink)}
-  [data-design="1"] #stats div{background:var(--paper);padding:5px 12px 7px}
 
   [data-design="2"] body{gap:6px;grid-template:"head head" auto "stats stats" auto "view map" minmax(0,1fr) "view cam" auto/minmax(0,1fr) clamp(300px,31vw,480px)}
   [data-design="2"] #stats{display:grid;grid-template-columns:1.8fr repeat(6,1fr);background:none;padding:10px 14px 6px}
   [data-design="2"] #stats dd{font-size:clamp(22px,2.6vw,40px)}
   [data-design="2"] #camfig h2{position:absolute;z-index:1;background:var(--paper)}
   [data-design="2"] #cam{aspect-ratio:16/10}
+
+  [data-design="4"] body{gap:4px;grid-template:"head head" auto "stats stats" auto "cam view" minmax(0,1.35fr) "cam map" minmax(0,1fr)/minmax(0,1.45fr) minmax(0,1fr)}
+  [data-design="4"] .over{grid-template:"head head" auto "stats stats" auto "view cam" minmax(0,1.1fr) "view map" minmax(0,1fr)/minmax(0,2fr) minmax(0,1fr)}
+  [data-design="4"] #stats{display:grid;grid-template-columns:1.25fr 1.35fr 1.35fr 1.2fr 1fr 1fr 1fr;padding:10px 14px 9px}
+  [data-design="4"] #stats .main dd{font-size:clamp(26px,3.2vw,48px)}
+  [data-design="4"] #camfig{min-height:0}
+  [data-design="4"] #camfig h2{position:absolute;z-index:1;background:var(--paper)}
+  [data-design="4"] #cam{height:100%;aspect-ratio:auto}
 
   [data-design="3"] body{display:block;position:relative}
   [data-design="3"] #camfig{position:absolute;inset:56px 42vw 74px 0}
@@ -100,7 +108,7 @@ button:disabled{opacity:.5;cursor:default}
   [data-design="3"] .over #mapbox{outline:2px solid var(--ink)}
   [data-design="3"] #help{display:none}
 }
-@media(min-width:900px) and (max-width:1180px){button{padding:6px 9px}header{gap:8px 10px}#picker span{display:none}[data-design] #stats dt{font-size:12px}[data-design="1"] #stats dd{font-size:18px}[data-design="2"] #stats dd{font-size:20px}[data-design="3"] #stats dd{font-size:15px}}
+@media(min-width:900px) and (max-width:1180px){button{padding:6px 9px}header{gap:8px 10px}#picker span{display:none}[data-design] #stats dt{font-size:12px}[data-design="2"] #stats dd{font-size:20px}[data-design="3"] #stats dd{font-size:15px}[data-design="4"] #stats dd{font-size:17px}}
 </style>
 </head>
 <body>
@@ -109,17 +117,17 @@ button:disabled{opacity:.5;cursor:default}
   <div class="set"><button id="auto">Autopilot</button><button id="pause">Pause</button></div>
   <div class="set"><button id="save">Save PLY</button><button id="finish">Finish</button><button id="reset">Reset</button></div>
   <span id="msg" role="status"></span>
-  <div class="set" id="picker"><span>Design</span><button>1</button><button>2</button><button>3</button></div>
+  <div class="set" id="picker"><span>Design</span><button>2</button><button>3</button><button>4</button></div>
 </header>
 <aside>
   <div id="camfig"><h2>Phone camera</h2><img id="cam" alt="Simulated phone camera view. Green dots are points already in the map."></div>
   <dl id="stats">
     <div><dt>Tracking</dt><dd id="track">starting</dd></div>
-    <div><dt title="Measured against the simulator">Rack faces seen</dt><dd id="racks">0%</dd></div>
-    <div><dt>3D points</dt><dd id="pts">0</dd></div>
+    <div class="main"><dt title="Measured against the simulator">Rack faces seen</dt><dd id="racks">0%</dd></div>
+    <div class="main"><dt>3D points</dt><dd id="pts">0</dd></div>
+    <div class="main"><dt title="Measured against the simulator">Position error</dt><dd id="ate">–</dd></div>
     <div><dt>Keyframes in map</dt><dd id="kf">0</dd></div>
     <div><dt>Floor area seen</dt><dd id="area">0 m²</dd></div>
-    <div><dt title="Measured against the simulator">Position error</dt><dd id="ate">–</dd></div>
     <div><dt>Time per keyframe</dt><dd id="ms">–</dd></div>
   </dl>
   <div id="mapbox"><h2>Floor plan</h2><div class="in"><canvas id="map"></canvas></div></div>
@@ -138,20 +146,20 @@ const $=id=>document.getElementById(id);
 // ---- designs under review: colors the canvases need; everything else is in the stylesheet
 // cells: unknown, open, open and seen, solid, solid and scanned
 const DESIGNS={
-  1:{clear:'#f3f7f6',gain:.8,cells:['#f3f7f6','#dbe5e8','#c3d3da','#7d97ab','#16324f'],path:'#2a78a8',frames:'#8fb4c9',phone:'#c2331f',goal:'#c2331f',lost:'#c2331f',wall:'#16324f',rack:'#9aabb8',cctv:'#1d6f8f',cctvOff:'#7fb0c2',rim:'#f3f7f6'},
   2:{clear:'#dde0dc',gain:.74,cells:['#dde0dc','#eceeea','#ffffff','#8b9690','#00583f'],path:'#17201b',frames:'#7b8a81',phone:'#a81c0c',goal:'#0057b8',lost:'#a81c0c',wall:'#17201b',rack:'#8f9a93',cctv:'#0057b8',cctvOff:'#7a9fc6',rim:'#ffffff'},
+  4:{clear:'#ffffff',gain:.8,cells:['#ffffff','#e3ebe6','#cfe0d7','#8d9c94','#00583f'],path:'#17201b',frames:'#86a597',phone:'#b3200e',goal:'#0057b8',lost:'#b3200e',wall:'#17201b',rack:'#a9b3ad',cctv:'#0057b8',cctvOff:'#8fb0d2',rim:'#ffffff'},
   3:{clear:'#ffffff',gain:.82,cells:['#ffffff','#f0eff8','#dedbf3','#a29cc9','#3a2fb0'],path:'#e0007a',frames:'#eaa3c8',phone:'#1c1c28',goal:'#e0007a',lost:'#c4004f',wall:'#1c1c28',rack:'#b5b3c4',cctv:'#a3005c',cctvOff:'#d08fb3',rim:'#ffffff'}};
 const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)),gl3=h=>rgb(h).map(v=>v/255);
 let D;
 function setDesign(n){
-  if(!DESIGNS[n])n=1;
+  if(!DESIGNS[n])n=4;
   D=DESIGNS[n];document.documentElement.dataset.design=n;
-  try{localStorage.design=n}catch{}
-  [...$('picker').querySelectorAll('button')].forEach((b,i)=>b.classList.toggle('on',i+1==n));
+  try{localStorage.design2=n}catch{}
+  [...$('picker').querySelectorAll('button')].forEach((b,i)=>b.classList.toggle('on',b.textContent==n));
 }
-let saved;try{saved=localStorage.design}catch{}
-setDesign(new URLSearchParams(location.search).get('design')||saved||1);
-[...$('picker').querySelectorAll('button')].forEach((b,i)=>b.onclick=()=>{b.blur();setDesign(i+1);if(st)drawMap()});
+let saved;try{saved=localStorage.design2}catch{}
+setDesign(new URLSearchParams(location.search).get('design')||saved||4);
+[...$('picker').querySelectorAll('button')].forEach((b,i)=>b.onclick=()=>{b.blur();setDesign(b.textContent);if(st)drawMap()});
 
 const post=u=>fetch(u,{method:'POST',headers:{'X-Karstos':'1'}});
 let st=null,grid=null,seenVersion=-1,doneShown=false,savedSeen=null,note='',noteUntil=0;
