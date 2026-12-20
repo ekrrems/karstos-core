@@ -343,6 +343,13 @@ class Session {
     if (sim_thread_.joinable()) sim_thread_.join();
     if (map_thread_.joinable()) map_thread_.join();
   }
+  // After stop(): keep a walk that was not finished.
+  bool saveUnfinished() {
+    if (phase_ == 2 || frames_csv_.empty()) return false;
+    save();
+    return true;
+  }
+  const std::string& folder() const { return out_; }
   // seq grows with every request: a late "move" must not override the "stop" sent after it
   void drive(const Command& c, double seq) {
     std::lock_guard<std::mutex> lk(cmd_mtx_);
@@ -620,6 +627,8 @@ class Session {
 
   void simLoop() {
     auto last = Clock::now();
+    std::array<double, 5> drawn{};  // what the last picture showed: position, heading, tilt, map version
+    bool first = true;
     while (true) {
       {
         std::lock_guard<std::mutex> lk(q_mtx_);
@@ -641,8 +650,15 @@ class Session {
         }
         move(c, dt);
       }
+      const bool due = !paused_ && keyframeDue(auto_);
+      const std::array<double, 5> now_at{x_, y_, yaw_, pitch_, double(s->version)};
+      if (!first && !due && now_at == drawn) {  // nothing new to see: drawing it again would only heat the computer
+        std::this_thread::sleep_until(now + std::chrono::milliseconds(50));
+        continue;
+      }
+      first = false, drawn = now_at;
       const cv::Mat img = camera();
-      if (!paused_ && keyframeDue(auto_)) {
+      if (due) {
         std::lock_guard<std::mutex> lk(q_mtx_);
         queue_.push_back(takeKeyframe(img.clone()));
         q_cv_.notify_all();
@@ -868,6 +884,7 @@ int main(int argc, char** argv) {
         "  --port 8765      browser UI on http://127.0.0.1:PORT\n"
         "  --out out/live   each run gets its own folder in here\n"
         "  --autopilot      start exploring immediately\n"
+        "  --keep-running   go on after the page is closed (stop with Ctrl-C)\n"
         "  --headless       no UI: explore on autopilot, then write the results\n"
         "  --max-frames 1500  headless safety limit\n"
         "  --aisles 2 --bays 6 --levels 3 --seed 7   warehouse layout\n"
@@ -995,14 +1012,48 @@ int main(int argc, char** argv) {
         r.status = 400;
       }
     });
+    // Every open page holds this connection. Unlike its other requests, it also stays open in a background tab, so
+    // when the last one is gone the page is really closed, and the simulator stops too.
+    std::atomic<int> pages{0};
+    std::atomic<bool> opened{false}, closing{false};
+    srv.Get("/alive", [&](const httplib::Request&, httplib::Response& r) {
+      pages++, opened = true;
+      r.set_content_provider(
+          "text/event-stream",
+          [&](size_t, httplib::DataSink& sink) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(300));
+            return !closing && sink.write(":\n\n", 3);
+          },
+          [&](bool) { pages--; });
+    });
     const int port = a.i("port", 8765);
     if (!srv.bind_to_port("127.0.0.1", port)) {
       std::printf("port %d is in use: stop the other karstos_live or pass --port\n", port);
       return 1;
     }
     std::printf("Karstos live simulator: http://127.0.0.1:%d  (Ctrl-C to stop)\n", port);
+    if (!a.has("keep-running")) std::printf("It stops by itself when you close the page.\n");
     std::fflush(stdout);
+    std::atomic<bool> ended{false};
+    std::thread watch([&] {
+      auto seen = Clock::now();
+      while (!ended) {
+        if (pages > 0 || !opened) seen = Clock::now();
+        if (!a.has("keep-running") && Clock::now() - seen > std::chrono::seconds(5)) {  // a reload takes less
+          closing = true;
+          srv.stop();
+          return;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+      }
+    });
     srv.listen_after_bind();
+    ended = true;
+    watch.join();
+    const auto s = get();
+    s->stop();
+    if (s->saveUnfinished()) std::printf("page closed, walk saved: %s\n", s->folder().c_str());
+    else std::printf("page closed, stopped\n");
   } catch (const std::exception& e) {
     std::printf("error: %s\n", e.what());
     return 1;

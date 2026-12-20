@@ -110,6 +110,7 @@ h1 svg{width:62px;height:62px;display:block}
 <script>
 const $=id=>document.getElementById(id);
 const post=u=>fetch(u,{method:'POST',headers:{'X-Karstos':'1'}});
+new EventSource('/alive'); // tells the simulator that this page is open
 let dense=false,denseN=0,st=null,grid=null,seenVersion=-1,doneShown=false,savedSeen=null,note='',noteUntil=0;
 
 // colors the canvases need; everything else is in the stylesheet

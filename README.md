@@ -51,6 +51,7 @@ bash scripts/run_live.sh --autopilot   # explores by itself from the start
 build/Release/karstos_live --headless --seed 42   # no UI: explore, finish, write the results
 ```
 
+- **Stopping:** close the page. After 5 seconds the simulator saves the walk and ends. It also draws only when something changes, so it needs almost no processor time while you stand still. `--keep-running` keeps it going without a page.
 - **Drive:** W/S walk, A/D sidestep, arrow keys turn and tilt. The arrow on the top-down map points to the best unseen area.
 - **Autopilot:** walks to unseen areas until none is worth the walk. A movement key takes control back.
 - **Hide outliers** (on by default) leaves points out of the view and the PLY that are too uncertain or stand alone. Finish also writes `twin_points_all.ply` with everything. For batch maps: `karstos_map --clean`.
