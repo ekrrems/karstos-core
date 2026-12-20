@@ -1,4 +1,4 @@
-"""Step 6: a demo video and GIF. Four blurred cameras next to the shared floor plan. People are neither named nor followed."""
+"""Step 7: the videos for the dashboard, and a demo video and GIF. Four blurred cameras next to the shared floor plan. People are neither named nor followed."""
 import argparse
 import json
 import subprocess
@@ -11,6 +11,7 @@ import numpy as np
 FPS = 10
 W, H, HEAD, FOOT = 1920, 880, 72, 66
 TILE = (656, 369)
+LIVE = (1280, 720)  # one video per camera for the dashboard
 PLAN = (600, 742)
 INK, PAPER, ORANGE = (26, 23, 21), (236, 238, 236), (31, 90, 255)  # BGR, the logo's colors
 PERSON = (184, 87, 0)
@@ -145,7 +146,7 @@ class Scene:
             return None
         return cv2.resize(np.any(found, 0).astype(np.uint8) * 255, (w, h), interpolation=cv2.INTER_LINEAR) > 127
 
-    def camera_panel(self, n, frame, t):
+    def camera_panel(self, n, frame, t, size=TILE, name=True):
         cam = self.result["cameras"][n]
         h, w = frame.shape[:2]
         people = self.shape({i // self.step: s for i, s in self.shapes[n].items()}, t, w, h)
@@ -166,12 +167,19 @@ class Scene:
                 if s is car and edges:
                     x, y, bw, _ = cv2.boundingRect(max(edges, key=cv2.contourArea))
                     mark = (x + bw / 2, y)
-        out = cv2.resize(out, TILE, interpolation=cv2.INTER_AREA)
-        if mark:
-            tag(out, self.car_name(t) or "Forklift", mark[0] * TILE[0] / w, mark[1] * TILE[0] / w - 3, ORANGE)
-        cv2.rectangle(out, (0, 0), (92, 26), INK, -1)
-        text(out, cam["name"], (9, 19), 16, PAPER, 700)
+        out = cv2.resize(out, size, interpolation=cv2.INTER_AREA)
+        if mark and name:
+            tag(out, self.car_name(t) or "Forklift", mark[0] * size[0] / w, mark[1] * size[0] / w - 3, ORANGE)
+        if name:
+            cv2.rectangle(out, (0, 0), (92, 26), INK, -1)
+            text(out, cam["name"], (9, 19), 16, PAPER, 700)
         return out
+
+
+def writer(path, w, h, quality, *more):
+    return subprocess.Popen(["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{h}", "-r", str(FPS),
+                             "-i", "-", "-c:v", "libx264", "-crf", str(quality), *more, "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(path)],
+                            stdin=subprocess.PIPE)
 
 
 def main():
@@ -183,9 +191,8 @@ def main():
     s = Scene(out)
     caps = [cv2.VideoCapture(str(out / f"camera_{c['number']}.mp4")) for c in s.result["cameras"]]
     target = out / "demo.mp4"
-    enc = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS),
-                            "-i", "-", "-c:v", "libx264", "-crf", "21", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(target)],
-                           stdin=subprocess.PIPE)
+    enc = writer(target, W, H, 21)
+    live = [writer(out / f"live_{c['number']}.mp4", *LIVE, 26, "-g", str(FPS)) for c in s.result["cameras"]]
     n = 0
     status = [l["status"] for c in s.result["cameras"] for l in c["locations"] if l["kind"] == "rack"]
     while True:
@@ -197,6 +204,7 @@ def main():
         for i, (_, f) in enumerate(frames):
             x, y = (i % 2) * (TILE[0] + 4), HEAD + (i // 2) * (TILE[1] + 4)
             img[y:y + TILE[1], x:x + TILE[0]] = s.camera_panel(i, f, t)
+            live[i].stdin.write(s.camera_panel(i, f, t, LIVE, False).tobytes())
         panel, people, cars = s.map_panel(t)
         x = 2 * TILE[0] + 8
         img[HEAD:HEAD + PLAN[1], x:x + PLAN[0]] = panel
@@ -213,9 +221,10 @@ def main():
         text(img, credit, (W - w - 16, y), 16, PAPER)
         enc.stdin.write(img.tobytes())
         n += 1
-    enc.stdin.close()
-    if enc.wait():
-        raise RuntimeError("ffmpeg failed")
+    for e in (enc, *live):
+        e.stdin.close()
+        if e.wait():
+            raise RuntimeError("ffmpeg failed")
     start, end = a.gif
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", str(start), "-t", str(end - start), "-i", str(target), "-vf",
                     "fps=7,scale=1120:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=160:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle",

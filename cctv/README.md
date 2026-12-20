@@ -10,7 +10,7 @@ bash scripts/run_cctv.sh      # needs ffmpeg; downloads the demo videos and mode
 
 Results in `out/cctv/<site>/`:
 
-- `index.html`: the page with a search (forklift, aisle, location, article), the floor plan, heat map, 3D view, movement demo, every camera, the system check and the aisles
+- `index.html`: the dashboard. One clock runs the four cameras, the floor map and the numbers together; also aisles, alerts, stock, 3D model, system check and a search (forklift, aisle, location, article). "Live view" plays the recorded clip, and the bar at the bottom shows the time in that clip
 - `occupancy.csv`: one row per location, with its status and its place in meters
 - `wms_differences.csv`: where the cameras and the warehouse system disagree
 - `demo.mp4`, `demo.gif`: four cameras next to the shared floor plan
@@ -28,7 +28,7 @@ Results in `out/cctv/<site>/`:
 4. **`site_map.py`** puts everything on one floor plan and into one 3D view. The calibration says where each camera hangs. Racks are drawn from their measured position, and goods are placed on the rack front where the rays through their pixels meet it (`racks.py`), so no depth has to be guessed there. Estimated depth (Depth Anything V2, `depth.py`) is only used close to the floor, where the visible floor fixes the scale.
 5. **`track.py`** finds people and the forklift on that plan. The camera with the closest, clearest view has the most weight. People are only places at one moment: they are not numbered, followed or linked over time. The forklift is followed, its position tells the other cameras what to cut out, and outlines that do not match what moves are rejected. Also makes the heat map.
 6. **`report.py`** compares with the warehouse system, checks the aisles and says which aisle the forklift was in, and when.
-7. **`demo.py`** renders the demo video and the GIF.
+7. **`demo.py`** renders the camera videos for the dashboard, the demo video and the GIF.
 
 `sites/<site>.json` holds the rough outline of each location per camera, drawn by hand once. `plan` holds racks, aisles and the width a vehicle needs, in meters. `blocked` marks what a camera cannot see; `privacy_zones` are always blurred strongly.
 

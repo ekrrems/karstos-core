@@ -105,9 +105,11 @@ def main():
     result["wms"] = {"demo": a.wms_demo, "rows": compare(every, read_wms(a.wms))} if a.wms else None
     for c in result["cameras"]:
         for l in c["locations"]:  # shelves belong to the aisle their camera looks along, goods on the floor to where they stand
-            l["aisle"] = c["aisle"] if l["kind"] == "rack" else l["middle"] and aisle_at(result["layout"], l["middle"])
+            l["aisle"] = c["aisle"] if l["kind"] == "rack" else next((o["aisle"] for o in result["aisles"] if o["id"] == l["id"]), l["middle"] and aisle_at(result["layout"], l["middle"]))
     result["vehicles"] = [{"name": "Forklift", "visits": visits(result["layout"], v["start"], v["path"], tracks["looks_per_second"])} for v in tracks["vehicles"]]
     result["traffic"] = {"seconds": seconds, "most_people": max(map(len, tracks["people"])), "vehicles": len(tracks["vehicles"])}
+    result["live"] = {"rate": tracks["looks_per_second"], "people": tracks["people"],  # places only, no link between moments
+                      "vehicles": [{"name": "Forklift", "start": v["start"], "path": v["path"], "boxes": v["boxes"]} for v in tracks["vehicles"]]}
     (out / "result.js").write_text("const RESULT = " + json.dumps(result) + ";\n")
     with open(out / "occupancy.csv", "w", newline="") as f:
         w = csv.writer(f)
