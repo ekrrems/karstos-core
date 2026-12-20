@@ -65,6 +65,16 @@ def aisle_shapes(c, aisles):
 	return out
 
 
+def likely_floor(cal, h, w):
+	"""Without bare floor marked by hand: the lower part of the picture, where the floor lies closer than REACH."""
+	ray = cal.rays(w, h)
+	with np.errstate(divide="ignore", invalid="ignore"):
+		far = np.where(ray[..., 2] < -0.02, -cal.center[2] / ray[..., 2], np.nan)
+	m = np.isfinite(far) & (far < REACH)
+	m[: h // 2] = False
+	return m
+
+
 def footprint(points):
 	"""Outline on the floor plan of the visible surface, without the stray 5 % at each end, and a middle point."""
 	lo, hi = np.percentile(points, [5, 95], axis=0)
@@ -85,6 +95,9 @@ def main():
 	out = Path(a.out)
 	result = json.loads((out / "cache" / "result.json").read_text())
 	layout = json.loads(Path(a.site).read_text())["plan"]
+	found = out / "cache" / "layout.json"
+	if not (layout["racks"] or layout["aisles"]) and found.exists():  # nothing drawn by hand: what layout.py found
+		layout = json.loads(found.read_text())["plan"]
 	sensors = json.loads(Path(a.calibration).read_text())["sensors"]
 
 	cams = []
@@ -94,8 +107,9 @@ def main():
 			goods = np.unpackbits(z["goods"])[: np.prod(z["shape"])].reshape(z["shape"]).astype(bool)
 		bare = [i for i, l in enumerate(info["locations"]) if l["kind"] == "floor" and l["status"] == "empty"]
 		cal = Calibration(sensor)
+		seed = goods[bare].any(0) if bare else likely_floor(cal, *img.shape[:2])
 		depth, points, floor, error = metric_depth(
-			relative_depth(f"{a.models}/depth_anything_v2_small.onnx", img, 8), cal, goods[bare].any(0))
+			relative_depth(f"{a.models}/depth_anything_v2_small.onnx", img, 8), cal, seed)
 		cams.append(dict(info=info, img=img, goods=goods, cal=cal, depth=depth, points=points, floor=floor))
 		info["floor_error_cm"] = round(100 * error, 1)
 		f = cal.R[2]
@@ -148,7 +162,8 @@ def main():
 	for k in layout["racks"]:
 		p = xyz[up][order]
 		inside |= (p[:, 0] > k["x"][0]) & (p[:, 0] < k["x"][1]) & (p[:, 1] > k["y"][0]) & (p[:, 1] < k["y"][1])
-	ok &= inside  # between the racks: depth errors
+	if layout["racks"]:
+		ok &= inside  # between the racks: depth errors
 	above = np.full((H, W, 3), 255, np.uint8)
 	above[r[ok], c_[ok]] = rgb[up][order][ok][:, ::-1]
 	above = cv2.erode(above, np.ones((3, 3), np.uint8)).reshape(-1, 3)
@@ -202,8 +217,7 @@ def main():
 				boxes.append({"box": l["box"], "l": l, "c": c, "m": m})
 	separate([b for b in boxes if b["l"]["kind"] == "rack"])
 	distance = {b["l"]["id"]: np.linalg.norm(np.array(b["l"]["middle"]) - b["c"]["cal"].center) for b in boxes}
-	xyz, rgb = steel(layout)
-	parts = [(xyz, rgb)]
+	parts = [steel(layout)] if layout["racks"] else []
 	for b in boxes:
 		l = b["l"]
 		l["box"] = [round(v, 2) for v in l["box"]]
@@ -219,9 +233,10 @@ def main():
 	r, c_ = r[keep], c_[keep]
 	parts.append((np.stack([x0 + (c_ + 0.5) / PX, y1 - (r + 0.5) / PX, np.zeros(len(r))], 1), plan.reshape(H, W, 3)[r, c_][:, ::-1].astype(float)))
 	xyz, rgb = np.concatenate([p for p, _ in parts]), np.concatenate([c for _, c in parts])
-	q = np.round(xyz * 500).astype(np.int16)  # 2 mm steps
+	unit = max(0.002, np.ceil(np.abs(xyz).max() / 32 + 0.001) / 1000)  # 2 mm steps; coarser on sites far from 0, to fit 16 bits
+	q = np.round(xyz / unit).astype(np.int16)
 	cloud = base64.b64encode(q.tobytes() + rgb.round().astype(np.uint8).tobytes()).decode()
-	(out / "cloud.js").write_text(f'const CLOUD = {{n: {len(q)}, unit: 0.002, data: "{cloud}"}};\n')
+	(out / "cloud.js").write_text(f'const CLOUD = {{n: {len(q)}, unit: {unit:g}, data: "{cloud}"}};\n')
 	with open(out / "map.ply", "w") as f:
 		f.write(f"ply\nformat ascii 1.0\nelement vertex {len(q)}\nproperty float x\nproperty float y\nproperty float z\n"
 			"property uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n")

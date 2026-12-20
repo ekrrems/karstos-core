@@ -15,7 +15,15 @@ Karstos turns ordinary camera pictures into a live overview of a warehouse: wher
 
 The forklift's outline is still rough in some moments.
 
-*Demo video: NVIDIA PhysicalAI-SmartSpaces, CC BY 4.0, modified. People are blurred.*
+More finished dashboards in one file each, opened the same way. Nothing was drawn by hand for these: racks, aisles and shelf places were found automatically.
+
+| Page | Site |
+|---|---|
+| [`docs/warehouse_022.html`](docs/warehouse_022.html) | narrow aisles between tall racks, 4 cameras high up, 108 shelf places found |
+| [`docs/warehouse_017.html`](docs/warehouse_017.html) | open loading dock with a forklift and its driver, 3 cameras, no racks |
+| [`docs/warehouse_026_found.html`](docs/warehouse_026_found.html) | the same warehouse as `docs/index.html`, without the hand-drawn plan |
+
+*Demo videos: NVIDIA PhysicalAI-SmartSpaces, CC BY 4.0, modified. People are blurred. The datasets used are listed under [Datasets used](#datasets-used).*
 
 ## Install
 
@@ -43,6 +51,24 @@ The first run downloads 1.1 GB of videos and AI models and takes about 30 minute
 - 3D model, heat map and a search
 
 How it works, what it cannot do yet, and measured results: [cctv/README.md](cctv/README.md).
+
+### Other warehouses
+
+```bash
+bash scripts/test_clips.sh                  # four more sites, one minute each, about 650 MB
+bash scripts/test_clips.sh Warehouse_017    # only one: Warehouse_017, Warehouse_022, Warehouse_012 or Warehouse_027
+bash scripts/test_clips.sh --delete         # removes the clips and results again
+```
+
+Runs the same steps on an open loading dock, narrow aisles, a crowded hall and a second real site, opens one dashboard per site and prints how well people and vehicles were found. The simulated sites come with the true position of everybody, so the errors are measured, not guessed. Nothing is drawn by hand for these sites: racks, aisles and shelf places are found automatically (see below). About 45 minutes per site; the results stay in `out/test_clips/`.
+
+### Racks found automatically
+
+```bash
+FIND=1 bash scripts/run_cctv.sh    # the same warehouse, ignoring the hand-drawn plan: out/cctv/warehouse_026_found
+```
+
+Where people walked there is floor. From their feet the floor is grown over each camera's people-free picture, and the calibration places every floor pixel exactly on the floor plan. Straight free corridors become aisles, the blocks beside them racks, and each rack front is split into shelf places. On Warehouse_026 this finds all four racks within 0.1 to 1 m of the hand-measured ones, and 40 shelf places instead of the 43 drawn by hand. Shelf heights and bay widths are assumed. Wrong racks are corrected by writing the plan into `cctv/sites/<site>.json`, which always wins.
 
 ## 2. Phone simulation
 
@@ -206,6 +232,20 @@ scripts/           build, lock, brew build, demo, live simulator, video -> datas
 3. **Slot grid**: bays from uprights (x-periodicity) + levels + faces -> addressable `aisle/bay/level/position`.
 4. **Pallet/label detection** -> slot table -> WMS comparison report.
 5. **GTSAM backend** (custom factors, incremental iSAM2) behind the same `bundle.hpp` interface.
+
+## Datasets used
+
+All camera clips come from [NVIDIA PhysicalAI-SmartSpaces](https://huggingface.co/datasets/nvidia/PhysicalAI-SmartSpaces) (CC BY 4.0), part `MTMC_Tracking_2026`. Only the first minute of each video is used, with the calibration and, where there is one, the true position of every person and vehicle (`ground_truth.json`). The scripts download them; nothing is kept in the repo except the blurred pages in `docs/`.
+
+| Site | Folder | Cameras used | Used by | Size |
+|---|---|---|---|---|
+| Warehouse_026 | [`test/Warehouse_026`](https://huggingface.co/datasets/nvidia/PhysicalAI-SmartSpaces/tree/main/MTMC_Tracking_2026/test/Warehouse_026) | 4 | `scripts/run_cctv.sh`, `docs/index.html`, `docs/warehouse_026_found.html` | 101 MB |
+| Warehouse_022 | [`val/Warehouse_022`](https://huggingface.co/datasets/nvidia/PhysicalAI-SmartSpaces/tree/main/MTMC_Tracking_2026/val/Warehouse_022) | 0 to 3 | `scripts/test_clips.sh`, `docs/warehouse_022.html` | 106 MB |
+| Warehouse_017 | [`train/Warehouse_017`](https://huggingface.co/datasets/nvidia/PhysicalAI-SmartSpaces/tree/main/MTMC_Tracking_2026/train/Warehouse_017) | 0 to 2 | `scripts/test_clips.sh`, `docs/warehouse_017.html` | 95 MB |
+| Warehouse_012 | [`train/Warehouse_012`](https://huggingface.co/datasets/nvidia/PhysicalAI-SmartSpaces/tree/main/MTMC_Tracking_2026/train/Warehouse_012) | 1, 2, 3, 6 | `scripts/test_clips.sh` | 247 MB |
+| Warehouse_027 | [`test/Warehouse_027`](https://huggingface.co/datasets/nvidia/PhysicalAI-SmartSpaces/tree/main/MTMC_Tracking_2026/test/Warehouse_027) | 0 to 6 | `scripts/test_clips.sh` (real video, no true positions) | 178 MB |
+
+The models (YOLOX, SAM 2.1, CLIP, Depth Anything V2 Small) are downloaded by `scripts/cctv_setup.sh`; see [cctv/README.md](cctv/README.md#sources). `bash scripts/test_clips.sh --delete` removes the test clips and their results.
 
 ## License
 

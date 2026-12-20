@@ -42,7 +42,7 @@ h1{font-size:21px;font-weight:800;letter-spacing:-.01em;align-self:center;margin
 .set button:hover{background:var(--ground)}.set button.on{background:var(--ink);color:#fff}
 #wall{display:grid;grid-template-columns:1fr 1fr;gap:4px}
 #wall figure{position:relative;aspect-ratio:16/9;background:var(--ink);overflow:hidden;cursor:pointer}
-#wall.one{grid-template-columns:1fr}#wall.one figure{cursor:default}
+#wall.three{grid-template-columns:1fr 1fr 1fr}#wall.one{grid-template-columns:1fr}#wall.one figure{cursor:default}
 #wall video,#wall svg{position:absolute;inset:0;width:100%;height:100%}
 #wall figcaption{position:absolute;left:0;top:0;background:var(--ink);color:#fff;padding:2px 9px;font-size:13px;font-weight:700;pointer-events:none}
 #wall .gone{position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:20px;background:#b3200e;color:#fff;font-weight:700}
@@ -104,7 +104,7 @@ td small{color:var(--soft)}
 	<section data-view="overview" style="display:grid;gap:12px"><div id="kpi"></div>
 		<div class="two"><div class="panel"><h2>Cameras <small>select one to enlarge</small></h2><div data-slot="wall"></div></div><div class="panel"><h2>Floor <small>people and forklift right now</small></h2><div data-slot="plan"></div></div></div>
 		<div class="two even"><div class="panel"><h2>Alerts</h2><div id="alerts"></div></div><div class="panel"><h2>Aisles</h2><div class="scroll"><table id="ways"><thead><tr><th>Aisle</th><th>Free width</th><th>Shelf places</th><th>Right now</th></tr></thead><tbody></tbody></table></div></div></div></section>
-	<section data-view="cameras" class="work"><div class="panel"><div class="tools"><div class="set" id="cams"><button data-c="0">All four</button></div><div class="set" id="marks"><button data-m="shelf">Shelf places</button><button data-m="aisle">Aisles</button></div></div><div data-slot="wall"></div></div><div class="panel side" data-slot="detail"></div></section>
+	<section data-view="cameras" class="work"><div class="panel"><div class="tools"><div class="set" id="cams"><button data-c="0">All cameras</button></div><div class="set" id="marks"><button data-m="shelf">Shelf places</button><button data-m="aisle">Aisles</button></div></div><div data-slot="wall"></div></div><div class="panel side" data-slot="detail"></div></section>
 	<section data-view="map" class="work"><div class="panel"><div class="tools"><div class="set" id="levels"></div><div class="set" id="layers"><button data-l="move">People and forklift</button><button data-l="aisle">Aisles</button><button data-l="heat">Heat map</button><button data-l="drawn">Drawn floor</button></div></div><div data-slot="plan"></div></div><div class="panel side"><div data-slot="detail"></div><h2>Aisles</h2><div id="waylist"></div></div></section>
 	<section data-view="3d" class="work"><div class="panel"><div id="stage3"><canvas id="gl"></canvas><div id="hint">Drag to turn, scroll to zoom</div></div></div><div class="panel side" data-slot="detail"></div></section>
 	<section data-view="stock" class="work"><div class="panel"><h2>Stock by aisle</h2><div class="tools"><div class="set" id="states"></div></div><div id="chart"></div></div><div class="panel side" data-slot="detail"></div></section>
@@ -143,9 +143,9 @@ function pickWay(n){selA=n;sel=null;aisle=true;closeHits();if(view==='cameras'&&
 function closeHits(){$('#hits').hidden=true}
 $('#tabs').onclick=e=>{if(e.target.dataset.v)go(e.target.dataset.v)};
 // fixed parts
-const wall=$('#wall'),plan=$('#plan');
+const wall=$('#wall'),plan=$('#plan');wall.classList.toggle('three',RESULT.cameras.length>4);
 for(const c of RESULT.cameras){
-	const f=el('figure'),v=el('video'),cap=el('figcaption','',`${c.name}, ${c.aisle}`);f.dataset.cam=c.number;Object.assign(v,{src:file(`live_${c.number}.mp4`),muted:true,playsInline:true,preload:'auto',poster:file(`camera_${c.number}.jpg`)});
+	const f=el('figure'),v=el('video'),cap=el('figcaption','',c.aisle?`${c.name}, ${c.aisle}`:c.name);f.dataset.cam=c.number;Object.assign(v,{src:file(`live_${c.number}.mp4`),muted:true,playsInline:true,preload:'auto',poster:file(`camera_${c.number}.jpg`)});
 	// otherwise the still picture would pass for the video
 	v.onerror=()=>{v.hidden=true;if(!f.querySelector('.gone'))f.append(el('div','gone','This video is missing or damaged. Run scripts/run_cctv.sh again.'))};
 	f.append(v,svg('svg',{viewBox:`0 0 ${c.width} ${c.height}`}),cap,el('div','tag'));f.onclick=e=>{if(view==='overview'||!cam){if(view==='cameras'&&e.target.closest('path'))return;cam=c;go('cameras')}};wall.append(f);
@@ -157,8 +157,8 @@ for(const n of LEVELS){const b=el('button','',n==='Floor'?'Floor level':n+' shel
 $('#layers').onclick=e=>{const l=e.target.dataset.l;if(l==='heat')heat=!heat;if(l==='aisle')aisle=!aisle;if(l==='move')move=!move;if(l==='drawn')drawn=!drawn;draw()};
 const tell={};
 for(const[k,n,f]of[['full','Shelf places full',()=>{state='all';go('stock')}],['people','People',()=>go('map')],['fork','Forklift',()=>go('map')],['alerts','Aisle alerts',()=>blocked.length?pickWay(blocked[0].aisle):go('map')],['diff','System differences',()=>go('check')]]){const b=el('button'),x=el('b'),u=el('span');b.append(el('span','',n),x,u);b.onclick=f;b.dataset.k=k;$('#kpi').append(b);tell[k]=[x,u]}
-tell.full[0].textContent=`${count(shelves,'full')} of ${shelves.length}`;tell.full[1].textContent=`${count(shelves,'empty')} empty, ${count(shelves,'check')+count(shelves,'hidden')} not confirmed`;
-tell.alerts[0].textContent=blocked.length;tell.alerts[0].parentNode.classList.toggle('bad',blocked.length>0);tell.alerts[1].textContent=blocked.length?`${blocked[0].aisle}, ${m1(blocked[0].free)} left`:'all aisles wide enough';
+tell.full[0].textContent=shelves.length?`${count(shelves,'full')} of ${shelves.length}`:'Not marked';tell.full[1].textContent=shelves.length?`${count(shelves,'empty')} empty, ${count(shelves,'check')+count(shelves,'hidden')} not confirmed`:'no shelf places marked for this site';
+tell.alerts[0].textContent=blocked.length;tell.alerts[0].parentNode.classList.toggle('bad',blocked.length>0);tell.alerts[1].textContent=blocked.length?`${blocked[0].aisle}, ${m1(blocked[0].free)} left`:WAYS.length?'all aisles wide enough':'no aisles marked for this site';
 tell.diff[0].textContent=RESULT.wms?diffs.length:'None yet';tell.diff[1].textContent=RESULT.wms?(MADE?'demo data, partly made up':`${ROWS.filter(r=>r.kind==='ok').length} places agree`):'no system data loaded';
 for(const o of RESULT.aisles)$('#alerts').append(btn(o.blocked?'blocked':'narrow',o.id,o.blocked?`Alert: ${o.aisle} is too narrow`:`Note: goods in ${o.aisle}`,`${o.id} leaves ${m1(o.free)} to pass${o.blocked?`, ${m1(RESULT.layout.needed_width)} needed`:', enough room'}.`,()=>pickWay(o.aisle)));
 if(diffs.length)$('#alerts').append(btn('info','',`Check: ${diffs.length} differences to the warehouse system`,MADE?'The system data is made up for this demo.':'Open the comparison.',()=>go('check')));
@@ -262,7 +262,7 @@ function drawDetail(){
 	if(selA){const a=WAYS.find(a=>a.name===selA),mine=shelves.filter(l=>l.aisle===selA),stays=RESULT.vehicles.flatMap(v=>v.visits.filter(s=>s.aisle===selA).map(s=>`${mmss(s.from)} to ${mmss(s.to)}`)),what=mine.filter(l=>booked[l.id]);
 		d.append(el('strong','',selA),el('p','',wayText(a)),dl({'Shelf places':mine.length?['full','empty','check','hidden'].filter(k=>count(mine,k)).map(k=>`${count(mine,k)} ${NAME[k].toLowerCase()}`).join(', '):'none',Forklift:stays.join(', ')||'not there in this clip'}));
 		if(what.length){d.append(el('p','',`Booked there${MADE?' (made-up data)':''}:`),dl(Object.fromEntries(what.map(l=>[l.id,booked[l.id]]))))}return}
-	if(!l){d.append(el('strong','',view==='cameras'?(cam?cam.name:'All cameras'):view==='map'?(heat?'Heat map':'Floor map'):view==='3d'?'3D model':'Nothing selected'),el('p','',view==='cameras'?'Select an aisle or a shelf place in the picture.':view==='map'?(heat?`Where people and the forklift were in these ${D.toFixed(0)} seconds. Stronger color means more time.`:'Select an aisle, a shelf place or a camera.'):view==='3d'?'Racks are drawn from their measured position, goods are cut out of the camera pictures. Only marked places are shown, so a gap is not always empty.':'Select a place to see its details.'));return}
+	if(!l){d.append(el('strong','',view==='cameras'?(cam?cam.name:'All cameras'):view==='map'?(heat?'Heat map':'Floor map'):view==='3d'?'3D model':'Nothing selected'),el('p','',view==='cameras'?'Select an aisle or a shelf place in the picture.':view==='map'?(heat?`Where people and the forklift were in these ${D.toFixed(0)} seconds. Stronger color means more time.`:'Select an aisle, a shelf place or a camera.'):view==='3d'?RESULT.layout.racks.length?(RESULT.layout.racks[0].found?'Racks were found automatically from the floor people walked on (shelf heights assumed),':'Racks are drawn from their measured position,')+' goods are cut out of the camera pictures. Only marked places are shown, so a gap is not always empty.':'No racks are marked for this site: everything is shown as the cameras see it.':'Select a place to see its details.'));return}
 	d.append(el('strong','',`${l.id}: ${NAME[l.status]}`),el('p','',l.reason+'.'),dl({Aisle:l.aisle,Shelf:l.kind==='rack'?`${l.area}, ${l.level.toLowerCase()}`:'on the floor',Booked:booked[l.id]&&booked[l.id]+(MADE?' (made up)':''),Changed:l.status==='hidden'?'':l.changed?'looks different at the end':'no',Covered:l.hidden_share>.01&&l.status!=='hidden'?`${Math.round(100*l.hidden_share)}% of the time`:'','Also seen as':l.also.join(', ')}));
 	d.append(link([[`Show in ${l.cam.name}`,()=>{cam=l.cam;shelf=true;go('cameras')}],...(l.plan?[['Show on the map',()=>{level=l.level;go('map')}]]:[])]));
 }
