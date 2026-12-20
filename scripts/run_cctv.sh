@@ -7,7 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 SITE=warehouse_026
 DATA=data/smartspaces/Warehouse_026
-OUT=out/cctv/$SITE
+OUT=${OUT:-out/cctv/$SITE}
 VENV=build/vision-venv
 command -v ffmpeg >/dev/null || { echo "install ffmpeg: brew install ffmpeg"; exit 1; }
 
@@ -45,24 +45,26 @@ LOCK=$OUT/running
 if [[ -f $LOCK ]] && ps -p "$(cat $LOCK)" -o command= | grep -q run_cctv; then echo "Another run is still going. Wait for it, or stop it with Ctrl+C in its window."; exit 1; fi
 echo $$ > $LOCK
 STEP=0
-step() { STEP=$((STEP + 1)); echo; echo "[$STEP/7] $(date +%H:%M:%S) $1"; }
-trap 'code=$?; rm -f $LOCK $OUT/*.part.*; if [[ $code != 0 ]]; then echo; echo "STOPPED in step $STEP of 7, the result is not complete. Run the same command again."; fi' EXIT
+step() { STEP=$((STEP + 1)); echo; echo "[$STEP/8] $(date +%H:%M:%S) $1"; }
+trap 'code=$?; rm -f $LOCK $OUT/*.part.*; if [[ $code != 0 ]]; then echo; echo "STOPPED in step $STEP of 8, the result is not complete. Run the same command again."; fi' EXIT
 trap 'exit 130' INT TERM
-echo "Seven steps, about 5 minutes on an Apple M4 (25 the first time). Some steps print nothing for 2 minutes: that is normal."
+echo "Eight steps, about 10 minutes on an Apple M4 (30 the first time). Some steps print nothing for minutes: that is normal."
 step "finding people (kept for the next run)"
 $VENV/bin/python cctv/detect.py --site cctv/sites/$SITE.json --videos $DATA/videos --out $OUT/cache
 step "cutting out their shapes (kept for the next run)"
 $VENV/bin/python cctv/silhouettes.py --site cctv/sites/$SITE.json --videos $DATA/videos --out $OUT/cache
-step "blurring and checking locations, about 2 minutes"
+step "connecting the outlines from frame to frame (kept for the next run)"
+$VENV/bin/python cctv/flow.py --site cctv/sites/$SITE.json --videos $DATA/videos --out $OUT/cache
+step "blurring and checking locations, about 3 minutes"
 $VENV/bin/python cctv/process.py --site cctv/sites/$SITE.json --videos $DATA/videos --out $OUT
 step "building the floor plan and 3D view"
 $VENV/bin/python cctv/site_map.py --site cctv/sites/$SITE.json --calibration $DATA/calibration.json --out $OUT
-step "finding people and the forklift on the floor plan, 2 to 3 minutes"
+step "finding people and the forklift on the floor plan, 2 to 6 minutes"
 $VENV/bin/python cctv/track.py --site cctv/sites/$SITE.json --videos $DATA/videos --calibration $DATA/calibration.json --out $OUT
 step "comparing with the warehouse system, checking the aisles"
 if [[ -n "${WMS:-}" ]]; then $VENV/bin/python cctv/report.py --wms "$WMS" --out $OUT
 else $VENV/bin/python cctv/report.py --wms cctv/sites/${SITE}_wms_demo.csv --wms-demo --out $OUT; fi
 step "rendering the videos"
 $VENV/bin/python cctv/demo.py --out $OUT
-echo; echo "DONE $(date +%H:%M:%S): $PWD/$OUT/index.html"
+echo; echo "DONE $(date +%H:%M:%S): $(cd $OUT && pwd)/index.html"
 if command -v open >/dev/null && [[ -z "${NO_OPEN:-}" ]]; then open $OUT/index.html; fi

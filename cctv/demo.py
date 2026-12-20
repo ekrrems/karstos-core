@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 
 
-FPS = 10
+FPS = 30
 W, H, HEAD, FOOT = 1920, 880, 72, 66
 TILE = (656, 369)
 LIVE = (1280, 720)  # one video per camera for the dashboard
@@ -53,7 +53,7 @@ class Scene:
 		t = json.loads((out / "tracks.json").read_text())
 		self.rate, self.people, self.cars = t["looks_per_second"], t["people"], t["vehicles"]
 		load = lambda p: {int(i): z[i] for z in [np.load(p)] for i in z.files}
-		self.shapes = [load(p) for p in sorted((out / "cache").glob("silhouettes_*.npz"))]
+		self.outlines = [np.load(p)["outlines"] for p in sorted((out / "cache").glob("flow_*.npz"))]
 		self.car_shapes = [load(p) for p in sorted((out / "cache").glob("vehicles_*.npz"))]
 		self.step = 6  # video frames per look
 		self.plan = self.draw_plan()
@@ -123,13 +123,12 @@ class Scene:
 				if a is not None and b is not None and p is not None:
 					f = n / len(trail)
 					cv2.line(img, self.xy(a), self.xy(b), tuple(int(255 * (1 - f) + c * f) for c in ORANGE), 4, cv2.LINE_AA)
-		look = min(int(t), len(self.people) - 1)
-		here, after = self.people[look], self.people[min(look + 1, len(self.people) - 1)]
-		for p in here:
-			near = [q for q in after if np.hypot(q[0] - p[0], q[1] - p[1]) < 0.6]
-			q = self.xy(np.average([p, near[0]], 0, [1 - (t - look), t - look]) if near else p)
+		here = [k for k in self.people if self.car_at(k, min(t, k["start"] + len(k["path"]) - 1)) is not None]
+		for k in here:
+			at = min(t, k["start"] + len(k["path"]) - 1)
+			q = self.xy(self.car_at(k, at))
 			cv2.circle(img, q, 12, (255, 255, 255), -1, cv2.LINE_AA)
-			cv2.circle(img, q, 9, PERSON, -1, cv2.LINE_AA)
+			cv2.circle(img, q, 9, PERSON, -1 if k["seen"][int(at) - k["start"]] else 2, cv2.LINE_AA)  # ring: out of view
 		for k, p in cars:
 			if p is not None:
 				q = self.xy(p)
@@ -140,17 +139,25 @@ class Scene:
 
 	# Cameras
 	def shape(self, store, t, w, h):
-		"""Shape at look t, or both neighbors together in between."""
+		"""Shape at look t. In between, both neighbors move towards each other and blend."""
 		a = int(np.floor(t))
-		found = [store[i] > 0 for i in ({a, a + 1} if t > a else {a}) if i in store]
+		found = [(store[i].astype(np.float32).clip(0, 1), abs(i - t)) for i in ((a, a + 1) if t > a else (a,)) if i in store]
 		if not found:
 			return None
-		return cv2.resize(np.any(found, 0).astype(np.uint8) * 255, (w, h), interpolation=cv2.INTER_LINEAR) > 127
+		if len(found) == 2:
+			mid = [np.array([np.nonzero(m.max(0))[0].mean(), np.nonzero(m.max(1))[0].mean()]) if m.any() else np.zeros(2) for m, _ in found]
+			way = mid[1] - mid[0]
+			moves = (found[0][1] * way, -found[1][1] * way)
+			m = sum((1 - far) * cv2.warpAffine(m, np.float32([[1, 0, d[0]], [0, 1, d[1]]]), m.shape[::-1]) for (m, far), d in zip(found, moves))
+		else:
+			m = found[0][0]
+		return cv2.resize(cv2.GaussianBlur(m, (0, 0), 2), (w, h), interpolation=cv2.INTER_LINEAR) > 0.5
 
 	def camera_panel(self, n, frame, t, size=TILE, name=True):
 		cam = self.result["cameras"][n]
 		h, w = frame.shape[:2]
-		people = self.shape({i // self.step: s for i, s in self.shapes[n].items()}, t, w, h)
+		flow = self.outlines[n][min(round(t * self.step), len(self.outlines[n]) - 1)]
+		people = cv2.resize(np.unpackbits(flow).reshape(540, 960).astype(np.float32), (w, h), interpolation=cv2.INTER_LINEAR) > 0.5
 		car = self.shape(self.car_shapes[n], t, w, h)
 		tint, mark = frame.copy(), None
 		if people is not None:
@@ -222,7 +229,7 @@ def main():
 		text(img, f"{status.count('full')} of {len(status)} shelf places full", (1080, 46), 26, PAPER, 600)
 		text(img, f"{n / FPS:04.1f} s", (W - 110, 46), 26, PAPER, 600)
 		y = H - 24
-		text(img, "One floor plan from four fixed cameras. People are blurred, not numbered and not followed.", (16, y), 18, PAPER)
+		text(img, "One floor plan from four fixed cameras. People are blurred and counted, never identified.", (16, y), 18, PAPER)
 		credit = "Video: NVIDIA PhysicalAI-SmartSpaces, CC BY 4.0, modified"
 		(_, _, w, _) = cv2.getTextSize((0, 0), credit, (0, 0), FONT, 16, 500)
 		text(img, credit, (W - w - 16, y), 16, PAPER)

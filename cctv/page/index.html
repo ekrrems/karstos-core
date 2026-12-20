@@ -105,7 +105,7 @@ td small{color:var(--soft)}
 		<div class="two"><div class="panel"><h2>Cameras <small>select one to enlarge</small></h2><div data-slot="wall"></div></div><div class="panel"><h2>Floor <small>people and forklift right now</small></h2><div data-slot="plan"></div></div></div>
 		<div class="two even"><div class="panel"><h2>Alerts</h2><div id="alerts"></div></div><div class="panel"><h2>Aisles</h2><div class="scroll"><table id="ways"><thead><tr><th>Aisle</th><th>Free width</th><th>Shelf places</th><th>Right now</th></tr></thead><tbody></tbody></table></div></div></div></section>
 	<section data-view="cameras" class="work"><div class="panel"><div class="tools"><div class="set" id="cams"><button data-c="0">All four</button></div><div class="set" id="marks"><button data-m="shelf">Shelf places</button><button data-m="aisle">Aisles</button></div></div><div data-slot="wall"></div></div><div class="panel side" data-slot="detail"></div></section>
-	<section data-view="map" class="work"><div class="panel"><div class="tools"><div class="set" id="levels"></div><div class="set" id="layers"><button data-l="move">People and forklift</button><button data-l="aisle">Aisles</button><button data-l="heat">Heat map</button></div></div><div data-slot="plan"></div></div><div class="panel side"><div data-slot="detail"></div><h2>Aisles</h2><div id="waylist"></div></div></section>
+	<section data-view="map" class="work"><div class="panel"><div class="tools"><div class="set" id="levels"></div><div class="set" id="layers"><button data-l="move">People and forklift</button><button data-l="aisle">Aisles</button><button data-l="heat">Heat map</button><button data-l="drawn">Drawn floor</button></div></div><div data-slot="plan"></div></div><div class="panel side"><div data-slot="detail"></div><h2>Aisles</h2><div id="waylist"></div></div></section>
 	<section data-view="3d" class="work"><div class="panel"><div id="stage3"><canvas id="gl"></canvas><div id="hint">Drag to turn, scroll to zoom</div></div></div><div class="panel side" data-slot="detail"></div></section>
 	<section data-view="stock" class="work"><div class="panel"><h2>Stock by aisle</h2><div class="tools"><div class="set" id="states"></div></div><div id="chart"></div></div><div class="panel side" data-slot="detail"></div></section>
 	<section data-view="check" class="work"><div class="panel"><h2>Warehouse system compared with the cameras</h2><div id="wms"></div></div><div class="panel side" data-slot="detail"></div></section>
@@ -125,12 +125,12 @@ const all=RESULT.cameras.flatMap(c=>c.locations.map(l=>({...l,cam:c}))),byId=Obj
 const bareFloor=l=>l.kind==='floor'&&l.status==='empty',shelves=all.filter(l=>l.kind==='rack'); // bare floor is no storage place
 const M=RESULT.map,WAYS=RESULT.layout.aisles,LEVELS=['Floor','Middle','Top'],LIVE=RESULT.live,D=RESULT.traffic.seconds,ROWS=RESULT.wms?.rows||[],MADE=RESULT.wms?.demo;
 const booked=Object.fromEntries(ROWS.map(r=>[r.id,r.article])),DIFF={missing:'Booked, but not there',unbooked:'There, but not booked',unknown:'Not in the system'},diffs=ROWS.filter(r=>r.kind in DIFF);
-let view='overview',cam=null,sel=null,selA=null,level='Floor',heat=false,aisle=true,move=true,shelf=true,state='all',rows='diff';
+let view='overview',cam=null,sel=null,selA=null,level='Floor',heat=false,aisle=true,move=true,drawn=false,shelf=true,state='all',rows='diff';
 let t=0,playing=!matchMedia('(prefers-reduced-motion:reduce)').matches;
 // words
 const width=a=>(a.along==='x'?a.y[1]-a.y[0]:a.x[1]-a.x[0]),inWay=n=>RESULT.aisles.filter(o=>o.aisle===n),blocked=RESULT.aisles.filter(o=>o.blocked);
 const free=a=>Math.min(width(a),...inWay(a.name).map(o=>o.free)),count=(ls,k)=>ls.filter(l=>l.status===k).length,m1=x=>x.toFixed(1)+' m';
-const aisleAt=p=>WAYS.find(a=>a.x[0]<=p[0]&&p[0]<a.x[1]&&a.y[0]<=p[1]&&p[1]<a.y[1])?.name,people=()=>LIVE.people[Math.min(LIVE.people.length-1,Math.floor(t*LIVE.rate))]||[];
+const aisleAt=p=>WAYS.find(a=>a.x[0]<=p[0]&&p[0]<a.x[1]&&a.y[0]<=p[1]&&p[1]<a.y[1])?.name,people=()=>LIVE.people.flatMap(k=>{const x=t*LIVE.rate-k.start,n=k.path.length-1;if(x<0||x>=n+1)return[];const i=Math.min(n,Math.floor(x)),f=Math.min(1,x-i),a=k.path[i],b=k.path[Math.min(n,i+1)];return[{at:[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f],seen:k.seen[i]}]});
 const stay=v=>v.visits.find(s=>s.from<=t&&t<s.to),mmss=s=>`${String(Math.floor(s/60)).padStart(2,'0')}:${String(Math.floor(s%60)).padStart(2,'0')}`;
 const btn=(cls,id,title,text,go)=>{const b=el('button','item '+cls);b.dataset.id=id;b.append(el('b','',title),text);b.onclick=go;return b};
 const wayText=a=>{const g=inWay(a.name);return g.length?g.map(o=>`${o.id} leaves ${m1(o.free)} of ${m1(o.width)}.`).join(' '):`${m1(width(a))} wide, nothing found in the way.`};
@@ -154,9 +154,9 @@ for(const c of RESULT.cameras){
 $('#cams').onclick=e=>{const n=e.target.dataset.c;if(n===undefined)return;cam=+n?RESULT.cameras[n-1]:null;draw()};
 $('#marks').onclick=e=>{const m=e.target.dataset.m;if(m==='shelf')shelf=!shelf;if(m==='aisle')aisle=!aisle;draw()};
 for(const n of LEVELS){const b=el('button','',n==='Floor'?'Floor level':n+' shelf');b.onclick=()=>{level=n;draw()};$('#levels').append(b)}
-$('#layers').onclick=e=>{const l=e.target.dataset.l;if(l==='heat')heat=!heat;if(l==='aisle')aisle=!aisle;if(l==='move')move=!move;draw()};
+$('#layers').onclick=e=>{const l=e.target.dataset.l;if(l==='heat')heat=!heat;if(l==='aisle')aisle=!aisle;if(l==='move')move=!move;if(l==='drawn')drawn=!drawn;draw()};
 const tell={};
-for(const[k,n,f]of[['full','Shelf places full',()=>{state='all';go('stock')}],['people','People in view',()=>go('map')],['fork','Forklift',()=>go('map')],['alerts','Aisle alerts',()=>blocked.length?pickWay(blocked[0].aisle):go('map')],['diff','System differences',()=>go('check')]]){const b=el('button'),x=el('b'),u=el('span');b.append(el('span','',n),x,u);b.onclick=f;b.dataset.k=k;$('#kpi').append(b);tell[k]=[x,u]}
+for(const[k,n,f]of[['full','Shelf places full',()=>{state='all';go('stock')}],['people','People',()=>go('map')],['fork','Forklift',()=>go('map')],['alerts','Aisle alerts',()=>blocked.length?pickWay(blocked[0].aisle):go('map')],['diff','System differences',()=>go('check')]]){const b=el('button'),x=el('b'),u=el('span');b.append(el('span','',n),x,u);b.onclick=f;b.dataset.k=k;$('#kpi').append(b);tell[k]=[x,u]}
 tell.full[0].textContent=`${count(shelves,'full')} of ${shelves.length}`;tell.full[1].textContent=`${count(shelves,'empty')} empty, ${count(shelves,'check')+count(shelves,'hidden')} not confirmed`;
 tell.alerts[0].textContent=blocked.length;tell.alerts[0].parentNode.classList.toggle('bad',blocked.length>0);tell.alerts[1].textContent=blocked.length?`${blocked[0].aisle}, ${m1(blocked[0].free)} left`:'all aisles wide enough';
 tell.diff[0].textContent=RESULT.wms?diffs.length:'None yet';tell.diff[1].textContent=RESULT.wms?(MADE?'demo data, partly made up':`${ROWS.filter(r=>r.kind==='ok').length} places agree`):'no system data loaded';
@@ -191,16 +191,16 @@ function tick(now){
 	$('#clock').replaceChildren(`${mmss(t)} / ${mmss(D)}`,el('small','','Recorded clip'));$('#at').value=t;
 	for(const c of RESULT.cameras){const g=wall.querySelector(`[data-cam="${c.number}"] .tag`),v=LIVE.vehicles.find(v=>v.boxes[c.number]?.[look]),b=v?.boxes[c.number][look];g.hidden=!b;if(b){g.textContent=v.name;g.style.left=Math.max(6,Math.min(94,50*(b[0]+b[2])/c.width))+'%';g.style.top=Math.max(7,100*b[1]/c.height-.5)+'%'}}
 	const p=people(),here=RESULT.vehicles.map(v=>[v,stay(v)]).filter(x=>x[1]),next=RESULT.vehicles.flatMap(v=>v.visits).find(s=>s.from>t);
-	tell.people[0].textContent=p.length;tell.people[1].textContent='counted, not identified';
+	tell.people[0].textContent=p.length;const away=p.filter(q=>!q.seen).length;tell.people[1].textContent=away?`${away} out of view, last place shown`:'all in view, not identified';
 	tell.fork[0].textContent=here.length?here[0][1].aisle:'Not in view';tell.fork[1].textContent=here.length?`since ${mmss(here[0][1].from)}`:next?`comes at ${mmss(next.from)}`:'has left';
-	for(const a of WAYS){const n=p.filter(q=>aisleAt(q)===a.name).length;nowIn[a.name].textContent=[here.some(x=>x[1].aisle===a.name)&&'Forklift',n&&`${n} ${n>1?'people':'person'}`].filter(Boolean).join(', ')||'Free'}
+	for(const a of WAYS){const n=p.filter(q=>aisleAt(q.at)===a.name).length;nowIn[a.name].textContent=[here.some(x=>x[1].aisle===a.name)&&'Forklift',n&&`${n} ${n>1?'people':'person'}`].filter(Boolean).join(', ')||'Free'}
 }
 // floor plan, in centimeters, north up
 const X=x=>100*(x-M.x0),Y=y=>100*(M.y1-y),W=X(M.x1),H=Y(M.y0),U=W/900;
 let layer=null;
 function drawMap(){
 	const s=plan,pts=q=>q.map(a=>X(a[0])+','+Y(a[1])).join(' '),big=view==='map',lv=big?level:'Floor';s.replaceChildren();s.setAttribute('viewBox',`0 ${.1*H} ${W} ${.86*H}`);
-	svg('rect',{width:W,height:H,fill:'#fff'},s);svg('image',{href:file('floor.jpg'),width:W,height:H},s);if(heat&&big)svg('image',{href:file('heat.png'),width:W,height:H},s);
+	svg('rect',{width:W,height:H,fill:'#fff'},s);if(drawn){for(const a of WAYS)svg('rect',{x:X(a.x[0]),y:Y(a.y[1]),width:100*(a.x[1]-a.x[0]),height:100*(a.y[1]-a.y[0]),fill:'#eceeec'},s);for(const r of RESULT.layout.racks)svg('rect',{x:X(r.x[0]),y:Y(r.y[1]),width:100*(r.x[1]-r.x[0]),height:100*(r.y[1]-r.y[0]),fill:'#d9dcdb',stroke:'#15171a','stroke-width':4},s)}else svg('image',{href:file('floor.jpg'),width:W,height:H},s);if(heat&&big)svg('image',{href:file('heat.png'),width:W,height:H},s);
 	for(const c of RESULT.cameras){const[x,y]=c.position,R=4,a=c.heading,h=c.half_view;svg('polygon',{class:'cone',points:pts([[x,y],...[-1,-.5,0,.5,1].map(k=>[x+R*Math.cos(a+k*h),y+R*Math.sin(a+k*h)])])},s)}
 	if(aisle||!big)for(const a of WAYS){const p=svg('rect',{x:X(a.x[0]),y:Y(a.y[1]),width:100*(a.x[1]-a.x[0]),height:100*(a.y[1]-a.y[0]),class:'way'+(a.name===selA?' sel':'')},s);svg('title',{},p).textContent=a.name;p.onclick=()=>pickWay(a.name)}
 	for(const l of [...all].sort((a,b)=>(a.id===sel)-(b.id===sel))){if(!l.plan||l.level!==lv||l.leads===false||(bareFloor(l)&&l.id!==sel))continue;const p=svg('polygon',{points:pts(l.plan),class:`shape onmap ${l.status}${l.id===sel?' sel':''}`},s);svg('title',{},p).textContent=`${l.id}: ${NAME[l.status]}`;p.onclick=()=>pick(l)}
@@ -212,8 +212,8 @@ function drawMap(){
 }
 function moving(){
 	if(!layer)return;layer.replaceChildren();if(view==='map'&&!move)return;
-	const i=Math.min(LIVE.people.length-1,Math.floor(t*LIVE.rate)),f=t*LIVE.rate-i,after=LIVE.people[i+1]||[],mix=(a,b)=>[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f];
-	for(const p of LIVE.people[i]){const n=after.find(q=>Math.hypot(q[0]-p[0],q[1]-p[1])<.6),q=n?mix(p,n):p;svg('circle',{cx:X(q[0]),cy:Y(q[1]),r:24,fill:'#0057b8',stroke:'#fff','stroke-width':7},layer)}
+	const i=Math.floor(t*LIVE.rate),f=t*LIVE.rate-i,mix=(a,b)=>[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f];
+	for(const{at:q,seen}of people())svg('circle',{class:'person',cx:X(q[0]),cy:Y(q[1]),r:24,fill:seen?'#0057b8':'#fff','fill-opacity':seen?1:.85,stroke:seen?'#fff':'#0057b8','stroke-width':7,...(seen?{}:{'stroke-dasharray':'14 11'})},layer)
 	for(const v of LIVE.vehicles){const k=i-v.start;if(k<0||k>=v.path.length)continue;const q=mix(v.path[k],v.path[Math.min(k+1,v.path.length-1)]);svg('circle',{cx:X(q[0]),cy:Y(q[1]),r:38,fill:'#ff5a1f',stroke:'#fff','stroke-width':8},layer);svg('text',{x:X(q[0]),y:Y(q[1])-62,class:'name',style:`font-size:${21*U}px;stroke-width:${4*U}px`},layer).textContent=v.name}
 }
 // marks on the running videos; the cameras do not move, so they stay in place
@@ -272,7 +272,7 @@ function draw(){
 	for(const s of $$('[data-view]'))s.hidden=s.dataset.view!==view;
 	for(const s of $$(`[data-view="${view}"] [data-slot]`)){const p=$('#'+s.dataset.slot);if(p.parentNode!==s)s.append(p)}
 	const on=(q,f)=>$$(q+' button').forEach(b=>b.classList.toggle('on',f(b)));
-	on('#tabs',b=>b.dataset.v===view);on('#cams',b=>+b.dataset.c===(cam?.number||0));on('#marks',b=>b.dataset.m==='shelf'?shelf:aisle);on('#layers',b=>({heat,aisle,move})[b.dataset.l]);on('#states',b=>b.dataset.s===state);[...$('#levels').children].forEach((b,i)=>b.classList.toggle('on',LEVELS[i]===level));
+	on('#tabs',b=>b.dataset.v===view);on('#cams',b=>+b.dataset.c===(cam?.number||0));on('#marks',b=>b.dataset.m==='shelf'?shelf:aisle);on('#layers',b=>({heat,aisle,move,drawn})[b.dataset.l]);on('#states',b=>b.dataset.s===state);[...$('#levels').children].forEach((b,i)=>b.classList.toggle('on',LEVELS[i]===level));
 	drawMap();drawMarks();drawStock();drawCheck();drawDetail();$$('.item').forEach(b=>b.classList.toggle('sel',!!b.dataset.id&&(b.dataset.id===sel||b.dataset.id===selA)));last=-1;
 }
 // 3D view

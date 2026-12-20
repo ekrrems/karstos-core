@@ -106,8 +106,8 @@ def main():
 		for l in c["locations"]:  # racks by their camera's aisle, floor goods by where they stand
 			l["aisle"] = c["aisle"] if l["kind"] == "rack" else next((o["aisle"] for o in result["aisles"] if o["id"] == l["id"]), l["middle"] and aisle_at(result["layout"], l["middle"]))
 	result["vehicles"] = [{"name": "Forklift", "visits": visits(result["layout"], v["start"], v["path"], tracks["looks_per_second"])} for v in tracks["vehicles"]]
-	result["traffic"] = {"seconds": seconds, "most_people": max(map(len, tracks["people"])), "vehicles": len(tracks["vehicles"])}
-	result["live"] = {"rate": tracks["looks_per_second"], "people": tracks["people"],  # places only, no link between moments
+	result["traffic"] = {"seconds": seconds, "most_people": max(sum(k["start"] <= t < k["start"] + len(k["path"]) for k in tracks["people"]) for t in range(tracks["looks"])), "vehicles": len(tracks["vehicles"])}
+	result["live"] = {"rate": tracks["looks_per_second"], "people": tracks["people"],  # no names or numbers; seen: 0 while out of view
 		"vehicles": [{"name": "Forklift", "start": v["start"], "path": v["path"], "boxes": v["boxes"]} for v in tracks["vehicles"]]}
 	(out / "result.js").write_text("const RESULT = " + json.dumps(result) + ";\n")
 	with open(out / "occupancy.csv", "w", newline="") as f:
