@@ -20,15 +20,16 @@ Results in `out/cctv/<site>/`:
 
 1. **`detect.py`** finds people five times per second (YOLOX), in the whole picture and in enlarged parts.
 2. **`silhouettes.py`** cuts out their exact shape (SAM 2.1).
-3. **`process.py`**
+3. **`flow.py`** connects the outlines from frame to frame with optical flow, so they move with the people instead of being cut out anew five times per second. It also links the boxes of the same person within one camera. `track.py` uses the same function for the forklift, so every moving outline is made this way.
+4. **`process.py`**
    - blurs people inside their shape. Every block of pixels is averaged into one value, so a head is only 3 to 5 blocks wide: you see a person, not who. Anything else that moves is blurred lightly too, in case the detector missed somebody behind a rack,
    - builds a still image without people: the median of each pixel over the times nobody was there,
    - judges each marked location on that image by comparing it with short descriptions such as "a wrapped pallet of boxes" and "an empty concrete floor" (CLIP, `occupancy.py`). Unclear cases become "check",
    - outlines the goods (SAM 2.1) and flags locations that changed during the video.
-4. **`site_map.py`** puts everything on one floor plan and into one 3D view. The calibration says where each camera hangs. Racks are drawn from their measured position, and goods are placed on the rack front where the rays through their pixels meet it (`racks.py`), so no depth has to be guessed there. Estimated depth (Depth Anything V2, `depth.py`) is only used close to the floor, where the visible floor fixes the scale.
-5. **`track.py`** finds people and the forklift on that plan. The camera with the closest, clearest view has the most weight. People are only places at one moment: they are not numbered, followed or linked over time. The forklift is followed, its position tells the other cameras what to cut out, and outlines that do not match what moves are rejected. Also makes the heat map.
-6. **`report.py`** compares with the warehouse system, checks the aisles and says which aisle the forklift was in, and when.
-7. **`demo.py`** renders the camera videos for the dashboard, the demo video and the GIF.
+5. **`site_map.py`** puts everything on one floor plan and into one 3D view. The calibration says where each camera hangs. Racks are drawn from their measured position, and goods are placed on the rack front where the rays through their pixels meet it (`racks.py`), so no depth has to be guessed there. Estimated depth (Depth Anything V2, `depth.py`) is only used close to the floor, where the visible floor fixes the scale.
+6. **`track.py`** finds people and the forklift on that plan. The camera with the closest, clearest view has the most weight. A person keeps one dot: the four cameras agree on who is who, by place only, without names, numbers or looks. Out of view, the dot waits at the last place as a ring, for up to 30 seconds. The forklift is followed, its position tells the other cameras what to cut out, and outlines that do not match what moves are rejected. Light and shadow outside its real size are cut off, and the driver belongs to its outline. Also makes the heat map.
+7. **`report.py`** compares with the warehouse system, checks the aisles and says which aisle the forklift was in, and when.
+8. **`demo.py`** renders the camera videos for the dashboard, the demo video and the GIF.
 
 `export_page.py` packs the finished dashboard into one HTML file for sharing (`docs/index.html`).
 
@@ -43,6 +44,8 @@ Results in `out/cctv/<site>/`:
 - **Floor plan:** floor heights are right to about 3 cm, rack feet seen by different cameras agree to about 20 cm. Only marked locations are drawn, so a gap in the 3D view is not always empty. Goods behind other goods are missing, and the depth of a pallet is assumed (1 m).
 - **Aisles:** one alert, a pallet that leaves about 1.6 m in Aisle 1. The needed width of 2.0 m and the aisle numbers are ours. Only goods at marked places count as standing in the way; something new elsewhere on the floor is not reported yet.
 - **Heat map:** one minute is far too short to say anything about the warehouse. It shows the function.
+- **People:** the number on the map is right for the whole minute (4 people, counted by hand, the driver not included) and never changes; before, it changed 64 times. After second 30, when they walk out of view of the cameras, up to three of them are shown as rings most of the time. This was tuned on this one video, so expect to check it on others. Two people who leave at the same spot may be swapped; the number stays right.
+- **Outlines:** the size of an outline used to change by about 25% from picture to picture without reason; now it is 6% for people and 2% for the forklift. For a moment around second 38, the forklift's outline in camera 2 still includes a box behind it.
 - **Forklift:** one at a time. More than one moving vehicle stops with a message.
 
 The limits between full and empty were set on this same site. Expect to check them again for another warehouse.

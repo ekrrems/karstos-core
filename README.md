@@ -35,7 +35,7 @@ This installs the programs in [`Brewfile`](Brewfile) and the Python packages in 
 bash scripts/run_cctv.sh
 ```
 
-The first run downloads 1.1 GB of videos and AI models and takes about 25 minutes, later runs about 5. Then the dashboard opens:
+The first run downloads 1.1 GB of videos and AI models and takes about 30 minutes, later runs about 10. Then the dashboard opens:
 
 - four cameras, the floor map and the key numbers run on one clock; people are blurred and only counted, never identified
 - which aisle the forklift is in, and an alert when goods make an aisle too narrow

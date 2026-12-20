@@ -13,7 +13,7 @@ import numpy as np
 from occupancy import OccupancyJudge, status
 from segment import Segmenter
 
-VIDEO_FPS = 10
+VIDEO_FPS = 30
 HIDDEN_LIMIT = 0.3   # hidden in a frame when this much is covered
 MOVER = 10           # px per block, for moving things not recognized as people
 ZONE = 40            # for privacy zones and spots never seen without a person
@@ -137,7 +137,7 @@ def goods_outline(seg, outline, w, h):
 
 
 def process(job):
-	cam, number, video, people, silhouettes, models, out = job
+	cam, number, video, people, silhouettes, flow, models, out = job
 	cv2.setNumThreads(2)
 	c = Camera(cam, video, people, silhouettes)
 	(clean, seen), (first, seen1), (last, seen3) = c.clean_images()
@@ -161,9 +161,12 @@ def process(job):
 		["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{h}", "-r",
 			f"{c.fps / every:g}", "-i", "-", "-vf", "scale=1280:-2", "-c:v", "libx264", "-threads", "2", "-crf", "24",
 			"-pix_fmt", "yuv420p", "-movflags", "+faststart", str(part)], stdin=subprocess.PIPE)
-	n = 0
+	n, outlines = 0, np.load(flow)["outlines"]
 	for i, f in c.read(every):
-		coarse = np.maximum(c.silhouettes(i, w, h), moving(f, soft_clean) * MOVER)
+		people = c.silhouettes(i, w, h)
+		moved = cv2.resize(np.unpackbits(outlines[i]).reshape(540, 960), (w, h), interpolation=cv2.INTER_NEAREST)
+		people = np.maximum(people, cv2.dilate(moved, np.ones((7, 7), np.uint8)) * max(MOVER, people.max()) * (people == 0))
+		coarse = np.maximum(people, moving(f, soft_clean) * MOVER)
 		coarse[zone > 0] = ZONE
 		for k, a in areas.items():
 			hidden[k] += (coarse[a] > 0).mean() > HIDDEN_LIMIT
@@ -215,7 +218,7 @@ if __name__ == "__main__":
 	a = ap.parse_args()
 	site, out = json.loads(Path(a.site).read_text()), Path(a.out)
 	jobs = [(c, n, Path(a.videos) / f"{c['id']}.mp4", out / "cache" / f"people_{c['id']}.json",
-		out / "cache" / f"silhouettes_{c['id']}.npz", a.models, out)
+		out / "cache" / f"silhouettes_{c['id']}.npz", out / "cache" / f"flow_{c['id']}.npz", a.models, out)
 		for n, c in enumerate(site["cameras"], 1)]
 	with ProcessPoolExecutor(4) as pool:
 		cams = list(pool.map(process, jobs))

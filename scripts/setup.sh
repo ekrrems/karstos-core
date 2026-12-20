@@ -24,6 +24,6 @@ cp cctv/requirements.txt $VENV/installed.txt
 $VENV/bin/python -c "import cv2, numpy, onnxruntime, tokenizers"
 echo
 echo "Ready. Next:"
-echo "  bash scripts/run_cctv.sh     real warehouse: the dashboard (first time: 1.1 GB download, about 25 minutes)"
+echo "  bash scripts/run_cctv.sh     real warehouse: the dashboard (first time: 1.1 GB download, about 30 minutes)"
 echo "  bash scripts/build.sh        builds the mapping core (first time up to 30 minutes), then:"
 echo "  bash scripts/run_live.sh     phone simulation"
