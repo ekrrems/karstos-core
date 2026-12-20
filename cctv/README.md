@@ -150,5 +150,6 @@ To compare computers, run `build/vision-venv/bin/python cctv/benchmark.py --name
 
 ## Sources
 
-- Videos: NVIDIA PhysicalAI-SmartSpaces, `MTMC_Tracking_2026/test/Warehouse_026`, [CC BY 4.0](https://huggingface.co/datasets/nvidia/PhysicalAI-SmartSpaces). Changed: people and moving objects blurred, outlines added. Name this source wherever the pictures are shown.
+- Videos: NVIDIA PhysicalAI-SmartSpaces, [CC BY 4.0](https://huggingface.co/datasets/nvidia/PhysicalAI-SmartSpaces), part `MTMC_Tracking_2026`: `test/Warehouse_026` (main site), `val/Warehouse_022`, `train/Warehouse_017`, `train/Warehouse_012` and `test/Warehouse_027` (other sites), first minute each, with calibration and true positions. Changed: people and moving objects blurred, outlines added. Name this source wherever the pictures are shown.
+- Finished pages in `docs/`: `index.html` (Warehouse_026, hand-drawn plan), `warehouse_026_found.html`, `warehouse_022.html` and `warehouse_017.html` (racks found automatically), made with `export_page.py`.
 - YOLOX, SAM 2.1 and Depth Anything V2 **Small** (Apache 2.0; the larger Depth Anything models are non-commercial), CLIP ViT-B/16 (MIT).
