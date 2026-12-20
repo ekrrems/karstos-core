@@ -25,7 +25,8 @@ MEAN, STD = np.array([0.48145466, 0.4578275, 0.40821073]), np.array([0.26862954,
 
 
 class OccupancyJudge:
-    def __init__(self, models, threads=4):
+    def __init__(self, models, threads=4, words=None):
+        """words: {kind: (phrases for, phrases against)}; storage locations if left out."""
         opt = ort.SessionOptions()
         opt.intra_op_num_threads = threads
         load = lambda name: ort.InferenceSession(f"{models}/{name}", opt, providers=["CPUExecutionProvider"])
@@ -37,7 +38,8 @@ class OccupancyJudge:
             m = np.mean([x / np.linalg.norm(x) for x in e], 0)
             return m / np.linalg.norm(m)
 
-        self.words = {k: (describe(GOODS[k]), describe(NOTHING[k])) for k in GOODS}
+        words = words or {k: (GOODS[k], NOTHING[k]) for k in GOODS}
+        self.words = {k: (describe(a), describe(b)) for k, (a, b) in words.items()}
 
     def score(self, img, outline, kind):
         """> 0 looks like goods, < 0 looks bare."""

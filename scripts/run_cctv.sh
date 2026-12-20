@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Storage check from fixed cameras: blur people, judge every marked location, open the result page.
 #   bash scripts/run_cctv.sh
-# First run: downloads the demo videos (106 MB) and the models (700 MB), then needs several minutes.
+# First run: downloads the demo videos (106 MB) and the models (1 GB), then needs about 25 minutes.
+# Later runs keep the slow results and take a few minutes; delete out/cctv/<site>/cache to start over.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 SITE=warehouse_026
@@ -25,6 +26,12 @@ CLIP=$HF/Xenova/clip-vit-base-patch16/resolve/main
 get data/models/clip_vision_model.onnx $CLIP/onnx/vision_model.onnx
 get data/models/clip_text_model.onnx $CLIP/onnx/text_model.onnx
 get data/models/clip_tokenizer.json $CLIP/tokenizer.json
+SAM=$HF/onnx-community/sam2.1-hiera-tiny-ONNX/resolve/main/onnx
+for f in vision_encoder prompt_encoder_mask_decoder; do
+  for e in onnx onnx_data; do get data/models/sam2/$f.$e $SAM/$f.$e; done
+done
+get data/models/depth_anything_v2_small.onnx $HF/onnx-community/depth-anything-v2-small/resolve/main/onnx/model.onnx
+get $DATA/calibration.json $HF/datasets/nvidia/PhysicalAI-SmartSpaces/resolve/main/MTMC_Tracking_2026/test/Warehouse_026/calibration.json
 get data/models/yolox_m.onnx https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_m.onnx
 
 if [[ ! -x $VENV/bin/python ]]; then
@@ -35,7 +42,14 @@ cmp -s cctv/requirements.txt $VENV/installed.txt || { $VENV/bin/pip install -q -
 
 echo "finding people (kept for the next run)"
 $VENV/bin/python cctv/detect.py --site cctv/sites/$SITE.json --videos $DATA/videos --out $OUT/cache
+echo "cutting out their shapes (kept for the next run)"
+$VENV/bin/python cctv/silhouettes.py --site cctv/sites/$SITE.json --videos $DATA/videos --out $OUT/cache
 echo "blurring and checking locations"
 $VENV/bin/python cctv/process.py --site cctv/sites/$SITE.json --videos $DATA/videos --out $OUT
+echo "building the floor plan and 3D view"
+$VENV/bin/python cctv/site_map.py --calibration $DATA/calibration.json --out $OUT
+echo "following people and vehicles, rendering the demo"
+$VENV/bin/python cctv/track.py --site cctv/sites/$SITE.json --videos $DATA/videos --calibration $DATA/calibration.json --out $OUT
+$VENV/bin/python cctv/demo.py --calibration $DATA/calibration.json --out $OUT
 echo "result: $PWD/$OUT/index.html"
 if command -v open >/dev/null && [[ -z "${NO_OPEN:-}" ]]; then open $OUT/index.html; fi

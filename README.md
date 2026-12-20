@@ -118,7 +118,11 @@ Autopilot on three layouts (2 aisles, 6 bays, 3 levels; `--headless`), each endi
 
 ## Storage check from fixed cameras
 
-`bash scripts/run_cctv.sh` takes CCTV video, blurs the people and shows which storage locations are full, empty or unclear. See [cctv/README.md](cctv/README.md).
+![storage check demo](docs/cctv_demo.gif)
+
+`bash scripts/run_cctv.sh` takes the video of a few fixed cameras, blurs the people, puts everything on one floor plan and shows which storage locations are full, empty or unclear. See [cctv/README.md](cctv/README.md).
+
+Demo video: NVIDIA PhysicalAI-SmartSpaces, CC BY 4.0, modified.
 
 ## Dataset format (the Karstos frame format)
 

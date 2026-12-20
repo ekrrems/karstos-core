@@ -1,8 +1,6 @@
-"""Step 1b: people-free still images, blurred videos and the full/empty status of every marked location."""
+"""Step 2: people-free still images, blurred videos, outlines of the goods and the status of every location."""
 import argparse
-import csv
 import json
-import shutil
 import subprocess
 import warnings
 from concurrent.futures import ProcessPoolExecutor
@@ -12,9 +10,12 @@ import cv2
 import numpy as np
 
 from occupancy import OccupancyJudge, status
+from segment import Segmenter
 
 VIDEO_FPS = 10
 HIDDEN_LIMIT = 0.3   # a location counts as hidden in a frame when this much of it is covered
+MOVER = 10           # blur for things that move but were not recognized as people, px per block
+ZONE = 40            # blur for privacy zones and for spots never seen without a person
 CHANGE_LIMIT = 0.25  # share of a location that must look different between start and end of the video
 
 
@@ -25,11 +26,22 @@ def grow(box, share, w, h):
 
 
 class Camera:
-    def __init__(self, cam, video, people):
+    def __init__(self, cam, video, people, silhouettes):
         self.cam, self.video = cam, str(video)
         p = json.loads(people.read_text())
         self.fps, self.frames, self.step = p["fps"], p["frames"], p["step"]
         self.boxes = {int(k): v for k, v in p["boxes"].items()}
+        with np.load(silhouettes) as z:
+            self.shapes = {int(k): z[k] for k in z.files}
+
+    def silhouettes(self, i, w, h):
+        """Blur strength per pixel for people at frame i. Between two looks: both shapes together."""
+        k = i // self.step * self.step
+        s = np.zeros((h, w), np.uint8)
+        for j in {k, k + self.step} if i % self.step else {k}:
+            if j in self.shapes:
+                s = np.maximum(s, cv2.resize(self.shapes[j], (w, h), interpolation=cv2.INTER_NEAREST))
+        return s
 
     def people_mask(self, i, shape, share):
         """People at frame i, taken from the looks just before and after so nobody slips through in between."""
@@ -75,13 +87,23 @@ class Camera:
         return out
 
 
-def blur(img, mask):
-    """Coarse blocks, then smoothed: the original cannot be recovered from a few mean values."""
+def blur(img, coarse):
+    """coarse: size in pixels of the blocks that are averaged into one value, 0 = leave as it is.
+    Averaging throws the detail away for good; smoothing afterwards only makes it look better."""
     h, w = img.shape[:2]
-    tiny = cv2.resize(img, (w // 40, h // 40), interpolation=cv2.INTER_AREA)
-    soft = cv2.GaussianBlur(cv2.resize(tiny, (w, h), interpolation=cv2.INTER_CUBIC), (0, 0), 12)
     out = img.copy()
-    out[mask > 0] = soft[mask > 0]
+    for c in np.unique(coarse).tolist():
+        if c == 0:
+            continue
+        m = (coarse == c).astype(np.uint8)
+        x, y, bw, bh = cv2.boundingRect(m)
+        x0, y0, x1, y1 = max(0, x - 2 * c), max(0, y - 2 * c), min(w, x + bw + 2 * c), min(h, y + bh + 2 * c)
+        part = img[y0:y1, x0:x1]
+        n = (max(1, (x1 - x0) // int(c)), max(1, (y1 - y0) // int(c)))
+        soft = cv2.resize(cv2.resize(part, n, interpolation=cv2.INTER_AREA), part.shape[1::-1], interpolation=cv2.INTER_LINEAR)
+        soft = cv2.GaussianBlur(soft, (0, 0), c / 3)
+        inside = m[y0:y1, x0:x1] > 0
+        out[y0:y1, x0:x1][inside] = soft[inside]
     return out
 
 
@@ -93,17 +115,34 @@ def moving(img, clean):
     n, label, stats, _ = cv2.connectedComponentsWithStats(m)
     keep = np.zeros(n, np.uint8)
     keep[1:] = stats[1:, cv2.CC_STAT_AREA] >= 80
-    return cv2.dilate(keep[label], np.ones((25, 25), np.uint8)) * 255
+    return cv2.dilate(keep[label], np.ones((9, 9), np.uint8))
+
+
+def goods_outline(seg, outline, w, h):
+    """The goods inside a hand-drawn outline: mask, and its border as polygons for the page."""
+    p = np.array(outline, np.float32)
+    mid = p.mean(0)
+    m = seg.masks([np.r_[p.min(0), p.max(0)]], np.vstack([mid, mid + 0.45 * (p - mid)]))[0].astype(np.uint8)
+    near = np.zeros((h, w), np.uint8)
+    cv2.fillPoly(near, [p.astype(int)], 1)
+    m &= cv2.dilate(near, np.ones((51, 51), np.uint8))
+    round_ = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (13, 13))
+    m = cv2.morphologyEx(cv2.morphologyEx(m, cv2.MORPH_CLOSE, round_), cv2.MORPH_OPEN, round_)
+    borders, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    borders = [c for c in borders if cv2.contourArea(c) > 0.06 * m.sum()]
+    m[:] = 0
+    cv2.fillPoly(m, borders, 1)  # also closes holes
+    return m, [cv2.approxPolyDP(c, 1.5, True)[:, 0].tolist() for c in borders]
 
 
 def process(job):
-    cam, number, video, people, models, out = job
+    cam, number, video, people, silhouettes, models, out = job
     cv2.setNumThreads(2)
-    c = Camera(cam, video, people)
+    c = Camera(cam, video, people, silhouettes)
     (clean, seen), (first, seen1), (last, seen3) = c.clean_images()
     soft_clean = cv2.GaussianBlur(clean, (0, 0), 2)
     unseen = cv2.dilate((~seen).astype(np.uint8), np.ones((9, 9), np.uint8)) * 255
-    still = blur(clean, c.zones(unseen))
+    still = blur(clean, np.where(c.zones(unseen) > 0, ZONE, 0).astype(np.uint8))
     cv2.imwrite(str(out / f"camera_{number}.jpg"), still, [cv2.IMWRITE_JPEG_QUALITY, 90])
 
     h, w = clean.shape[:2]
@@ -113,6 +152,7 @@ def process(job):
         cv2.fillPoly(m, [np.array(l["outline"])], 1)
         areas[l["id"]] = m > 0
     hidden = {k: 0 for k in areas}
+    zone = c.zones(np.zeros((h, w), np.uint8))
     every = max(1, round(c.fps / VIDEO_FPS))
     target = out / f"camera_{number}.mp4"
     enc = subprocess.Popen(
@@ -121,19 +161,21 @@ def process(job):
          "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(target)], stdin=subprocess.PIPE)
     n = 0
     for i, f in c.read(every):
-        people = c.people_mask(i, f.shape, 0.12)
-        mask = c.zones(cv2.bitwise_or(people, moving(f, soft_clean)))
+        coarse = np.maximum(c.silhouettes(i, w, h), moving(f, soft_clean) * MOVER)
+        coarse[zone > 0] = ZONE
         for k, a in areas.items():
-            hidden[k] += (mask[a] > 0).mean() > HIDDEN_LIMIT
-        enc.stdin.write(blur(f, mask).tobytes())
+            hidden[k] += (coarse[a] > 0).mean() > HIDDEN_LIMIT
+        enc.stdin.write(blur(f, coarse).tobytes())
         n += 1
     enc.stdin.close()
     if enc.wait():
         raise RuntimeError("ffmpeg failed")
 
-    judge = OccupancyJudge(models, 2)
+    judge, seg = OccupancyJudge(models, 2), Segmenter(models, 2)
+    seg.look(clean)
+    goods = np.zeros((len(cam["locations"]), h, w), bool)
     rows = []
-    for l in cam["locations"]:
+    for n_loc, l in enumerate(cam["locations"]):
         a = areas[l["id"]]
         row = {k: l[k] for k in ("id", "kind", "area", "level", "outline")}
         row["hidden_share"] = round(hidden[l["id"]] / n, 3)
@@ -148,7 +190,14 @@ def process(job):
             row.update(status=status(s, l["kind"]), score=round(s, 2), changed=bool(row["change"] is not None and row["change"] > CHANGE_LIMIT))
             row["reason"] = {"full": "Goods are visible", "empty": "Nothing stored here",
                              "check": "The camera image is not clear enough to decide"}[row["status"]]
+        if row["status"] in ("full", "check"):
+            goods[n_loc], row["shape"] = goods_outline(seg, l["outline"], w, h)
+        elif row["status"] == "empty":
+            goods[n_loc], row["shape"] = a, [l["outline"]]
+        else:
+            row["shape"] = []
         rows.append(row)
+    np.savez_compressed(out / "cache" / f"goods_{number}.npz", goods=np.packbits(goods, axis=None), shape=goods.shape)
     looks = len(c.boxes)
     return {"number": number, "name": cam["name"], "width": w, "height": h, "seconds": round(c.frames / c.fps, 1),
             "people_seen_share": round(sum(bool(b) for b in c.boxes.values()) / looks, 3), "locations": rows}
@@ -159,22 +208,16 @@ if __name__ == "__main__":
     ap.add_argument("--site", required=True)
     ap.add_argument("--videos", required=True)
     ap.add_argument("--models", default="data/models")
-    ap.add_argument("--out", required=True, help="also holds cache/people_<camera>.json from detect.py")
+    ap.add_argument("--out", required=True, help="also holds cache/ with the results of detect.py and silhouettes.py")
     a = ap.parse_args()
     site, out = json.loads(Path(a.site).read_text()), Path(a.out)
-    jobs = [(c, n, Path(a.videos) / f"{c['id']}.mp4", out / "cache" / f"people_{c['id']}.json", a.models, out)
+    jobs = [(c, n, Path(a.videos) / f"{c['id']}.mp4", out / "cache" / f"people_{c['id']}.json",
+             out / "cache" / f"silhouettes_{c['id']}.npz", a.models, out)
             for n, c in enumerate(site["cameras"], 1)]
     with ProcessPoolExecutor(4) as pool:
         cams = list(pool.map(process, jobs))
     result = {"site": site["name"], "source": site["source"], "note": site["note"], "cameras": cams}
-    (out / "result.js").write_text("const RESULT = " + json.dumps(result) + ";\n")
-    with open(out / "occupancy.csv", "w", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(["location", "camera", "area", "level", "status", "changed_during_video", "hidden_share", "reason"])
-        for c in cams:
-            for l in c["locations"]:
-                w.writerow([l["id"], c["name"], l["area"], l["level"], l["status"], l["changed"], l["hidden_share"], l["reason"]])
-    shutil.copy(Path(__file__).parent / "page" / "index.html", out / "index.html")
+    (out / "cache" / "result.json").write_text(json.dumps(result))
     for c in cams:
         s = [l["status"] for l in c["locations"]]
         print(c["name"], {k: s.count(k) for k in ("full", "empty", "check", "hidden")},

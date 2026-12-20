@@ -1,0 +1,174 @@
+"""Step 3: one floor plan and one 3D view from all cameras, with every location placed on it. Writes the page data."""
+import argparse
+import base64
+import csv
+import json
+import shutil
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from depth import Calibration, metric_depth, relative_depth
+
+PX = 50          # floor plan pixels per meter
+REACH = 11       # m, depth further away is too rough
+CEILING = 3.4    # m
+CELL = 0.04      # m, one 3D point per cell
+SAME = 0.8       # m, the same goods seen by two cameras
+
+
+def seen_through(points, me, cams):
+    """Points that another camera looks through, because it sees something clearly further away in that direction."""
+    bad = np.zeros(len(points), bool)
+    for k, c in enumerate(cams):
+        if k == me:
+            continue
+        h, w = c["depth"].shape
+        u, v, z = c["cal"].project(points)
+        i = np.where(np.isfinite(z) & (u >= 0) & (v >= 0) & (u < w) & (v < h))[0]
+        other = c["depth"][v[i].astype(int), u[i].astype(int)]
+        bad[i[(z[i] < other - np.maximum(0.35, 0.08 * other)) & (other < REACH)]] = True
+    return bad
+
+
+def bilinear(img, u, v):
+    """Colors at fractional pixel positions (cv2.remap cannot handle this many at once)."""
+    x, y = np.floor(u).astype(int), np.floor(v).astype(int)
+    a, b = (u - x)[:, None], (v - y)[:, None]
+    return ((1 - b) * ((1 - a) * img[y, x] + a * img[y, x + 1]) + b * ((1 - a) * img[y + 1, x] + a * img[y + 1, x + 1])).astype(np.uint8)
+
+
+def footprint(points):
+    """Outline on the floor plan of the visible surface, without the stray 5 % at each end, and a middle point."""
+    lo, hi = np.percentile(points, [5, 95], axis=0)
+    p = points[((points >= lo) & (points <= hi)).all(1)]
+    if len(p) < 50:
+        return None, None
+    hull = cv2.convexHull(p[:, :2].astype(np.float32))[:, 0]
+    return np.round(hull, 2).tolist(), np.median(p, 0)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--calibration", required=True)
+    ap.add_argument("--models", default="data/models")
+    ap.add_argument("--out", required=True)
+    a = ap.parse_args()
+    out = Path(a.out)
+    result = json.loads((out / "cache" / "result.json").read_text())
+    sensors = json.loads(Path(a.calibration).read_text())["sensors"]
+
+    cams = []
+    for info, sensor in zip(result["cameras"], sensors):
+        img = cv2.imread(str(out / f"camera_{info['number']}.jpg"))
+        with np.load(out / "cache" / f"goods_{info['number']}.npz") as z:
+            goods = np.unpackbits(z["goods"])[: np.prod(z["shape"])].reshape(z["shape"]).astype(bool)
+        bare = [i for i, l in enumerate(info["locations"]) if l["kind"] == "floor" and l["status"] == "empty"]
+        cal = Calibration(sensor)
+        depth, points, floor, error = metric_depth(
+            relative_depth(f"{a.models}/depth_anything_v2_small.onnx", img, 8), cal, goods[bare].any(0))
+        cams.append(dict(info=info, img=img, goods=goods, cal=cal, depth=depth, points=points, floor=floor))
+        info["floor_error_cm"] = round(100 * error, 1)
+        f = cal.R[2]
+        info["position"] = [round(float(v), 2) for v in cal.center]
+        info["heading"] = round(float(np.arctan2(f[1], f[0])), 3)
+        info["half_view"] = round(float(np.arctan(info["width"] / 2 / cal.K[0, 0])), 3)
+        print(f"{info['name']}: floor height error {info['floor_error_cm']} cm")
+
+    # 3D points: smooth surfaces only, and not where another camera proves there is nothing
+    xyz, rgb = [], []
+    for k, c in enumerate(cams):
+        z, p = c["depth"], c["points"]
+        edge = np.hypot(cv2.Sobel(z, cv2.CV_64F, 1, 0), cv2.Sobel(z, cv2.CV_64F, 0, 1)) / 8
+        ok = (z > 0.9) & (z < REACH) & (edge < 0.02 * z) & (p[..., 2] > -0.15) & (p[..., 2] < CEILING)
+        ok[1::2] = False
+        x, col = p[ok], c["img"][ok]
+        keep = ~seen_through(x, k, cams)
+        xyz.append(x[keep])
+        rgb.append(col[keep][:, ::-1])
+    xyz, rgb = np.concatenate(xyz), np.concatenate(rgb)
+    cell = np.floor(xyz / CELL).astype(np.int64)
+    _, first, where, count = np.unique(cell @ np.array([1, 1 << 20, 1 << 40]), return_index=True, return_inverse=True,
+                                       return_counts=True)
+    xyz = np.stack([np.bincount(where, xyz[:, i]) / count for i in range(3)], 1)[count >= 2]
+    rgb = np.stack([np.bincount(where, rgb[:, i].astype(float)) / count for i in range(3)], 1)[count >= 2]
+
+    # floor plan: look up each floor point in the closest camera that really sees floor there
+    x0, y0 = np.floor(np.percentile(xyz[:, :2], 0.2, axis=0) - 0.5)
+    x1, y1 = np.ceil(np.percentile(xyz[:, :2], 99.8, axis=0) + 0.5)
+    for c in cams:  # the cameras belong on the plan too
+        x0, y0, x1, y1 = (min(x0, c["cal"].center[0] - 1), min(y0, c["cal"].center[1] - 1),
+                          max(x1, c["cal"].center[0] + 1), max(y1, c["cal"].center[1] + 1))
+    W, H = int((x1 - x0) * PX), int((y1 - y0) * PX)
+    gx, gy = np.meshgrid(x0 + (np.arange(W) + 0.5) / PX, y1 - (np.arange(H) + 0.5) / PX)
+    ground = np.stack([gx, gy, np.zeros_like(gx)], -1).reshape(-1, 3)
+    plan, best = np.full((H * W, 3), 255, np.uint8), np.full(H * W, np.inf)
+    for c in cams:
+        h, w = c["depth"].shape
+        u, v, z = c["cal"].project(ground)
+        floor = cv2.morphologyEx(c["floor"].astype(np.uint8), cv2.MORPH_OPEN, np.ones((9, 9), np.uint8)) > 0
+        i = np.where(np.isfinite(z) & (u >= 0) & (v >= 0) & (u < w - 1) & (v < h - 1) & (z < REACH + 2))[0]
+        i = i[floor[v[i].astype(int), u[i].astype(int)] & (z[i] < best[i])]
+        plan[i], best[i] = bilinear(c["img"], u[i], v[i]), z[i]
+    # racks and goods from above, lighter, so the plan shows where they stand
+    up = (xyz[:, 2] > 0.2) & (xyz[:, 2] < 2.4)
+    order = np.argsort(xyz[up][:, 2])
+    r, c_ = ((y1 - xyz[up][order, 1]) * PX).astype(int), ((xyz[up][order, 0] - x0) * PX).astype(int)
+    ok = (r >= 0) & (c_ >= 0) & (r < H) & (c_ < W)
+    above = np.full((H, W, 3), 255, np.uint8)
+    above[r[ok], c_[ok]] = rgb[up][order][ok][:, ::-1]
+    above = cv2.erode(above, np.ones((3, 3), np.uint8)).reshape(-1, 3)
+    rest = np.isinf(best)
+    plan[rest] = (0.45 * above[rest] + 0.55 * 255).astype(np.uint8)
+    cv2.imwrite(str(out / "floor.jpg"), plan.reshape(H, W, 3), [cv2.IMWRITE_JPEG_QUALITY, 88])
+
+    # every location on the plan
+    for c in cams:
+        h, w = c["depth"].shape
+        ray = c["cal"].rays(w, h)
+        for l, m in zip(c["info"]["locations"], c["goods"]):
+            l["plan"] = l["middle"] = None
+            if not m.any():
+                continue
+            if l["status"] == "empty" and l["kind"] == "floor":
+                q = np.array(l["outline"]).clip([0, 0], [w - 1, h - 1])
+                r = ray[q[:, 1], q[:, 0]]
+                p = c["cal"].center + r * (-c["cal"].center[2] / r[:, 2])[:, None]
+                l["plan"], mid = np.round(p[:, :2], 2).tolist(), p.mean(0)
+            else:
+                ok = cv2.erode(m.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
+                l["plan"], mid = footprint(c["points"][ok if ok.sum() > 200 else m])
+            if l["plan"]:
+                l["middle"] = [round(float(v), 2) for v in mid]
+    every = [l for c in cams for l in c["info"]["locations"]]
+    cam_of = {l["id"]: c["info"]["number"] for c in cams for l in c["info"]["locations"]}
+    for l in every:  # goods on the floor that two cameras see
+        l["also"] = [o["id"] for o in every if cam_of[o["id"]] != cam_of[l["id"]] and l["middle"] and o["middle"]
+                     and l["kind"] == o["kind"] == "floor" and l["status"] == o["status"] == "full"
+                     and np.hypot(l["middle"][0] - o["middle"][0], l["middle"][1] - o["middle"][1]) < SAME]
+
+    result["map"] = {"x0": float(x0), "y0": float(y0), "x1": float(x0 + W / PX), "y1": float(y0 + H / PX)}
+    q = np.round(xyz * 500).astype(np.int16)  # 2 mm steps
+    cloud = base64.b64encode(q.tobytes() + rgb.round().astype(np.uint8).tobytes()).decode()
+    (out / "cloud.js").write_text(f'const CLOUD = {{n: {len(q)}, unit: 0.002, data: "{cloud}"}};\n')
+    with open(out / "map.ply", "w") as f:
+        f.write(f"ply\nformat ascii 1.0\nelement vertex {len(q)}\nproperty float x\nproperty float y\nproperty float z\n"
+                "property uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n")
+        np.savetxt(f, np.c_[xyz, rgb.round()], fmt="%.3f %.3f %.3f %d %d %d")
+    (out / "result.js").write_text("const RESULT = " + json.dumps(result) + ";\n")
+    with open(out / "occupancy.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["location", "camera", "area", "level", "status", "changed_during_video", "hidden_share", "x_m", "y_m",
+                    "height_m", "also_seen_as", "reason"])
+        for c in cams:
+            for l in c["info"]["locations"]:
+                w.writerow([l["id"], c["info"]["name"], l["area"], l["level"], l["status"], l["changed"], l["hidden_share"],
+                            *(l["middle"] or ["", "", ""]), " ".join(l["also"]), l["reason"]])
+    shutil.copy(Path(__file__).parent / "page" / "index.html", out / "index.html")
+    print(f"{len(q)} 3D points, plan {W / PX:.0f} x {H / PX:.0f} m, same goods seen twice: "
+          f"{sorted({tuple(sorted([l['id'], *l['also']])) for l in every if l['also']}) or 'none'}")
+
+
+if __name__ == "__main__":
+    main()

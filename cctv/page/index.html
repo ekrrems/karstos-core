@@ -8,6 +8,7 @@
 <style>
 :root{--ink:#15171a;--paper:#fff;--soft:#555a5f;--line:#c9cdcd;--orange:#ff5a1f;--blue:#0057b8;font:16px/1.4 "Helvetica Neue",Helvetica,Arial,sans-serif}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 body{margin:0;background:var(--paper);color:var(--ink)}
 h1,h2,p,dl,dd{margin:0}
 header{background:var(--ink);color:#eceeec;display:flex;align-items:center;gap:12px;padding-right:16px}
@@ -21,18 +22,26 @@ header p{margin-left:auto;text-align:right;font-size:14px}
 main{display:grid;grid-template-columns:minmax(0,3fr) minmax(300px,2fr);align-items:start}
 #left{border-right:4px solid var(--ink)}
 nav{display:flex;flex-wrap:wrap;gap:8px 16px;padding:12px 16px}
-.set{display:flex}
+.set{display:flex;flex-wrap:wrap;row-gap:1.5px}
 button{font:inherit;color:var(--ink);background:#fff;border:1.5px solid var(--ink);padding:6px 14px;cursor:pointer}
 .set button+button{margin-left:-1.5px}
 button:hover{background:#e9eaea}
 button.on{background:var(--orange)}
 button:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
-#pic{position:relative;background:#000;aspect-ratio:16/9}
-#pic img,#pic video,#pic svg{position:absolute;inset:0;width:100%;height:100%}
-#pic polygon{stroke-width:4;cursor:pointer;vector-effect:non-scaling-stroke}
+#pic{position:relative;background:#e9eaea;aspect-ratio:16/9}
+#pic.wide{aspect-ratio:1920/880}
+#pic>*{position:absolute;inset:0;width:100%;height:100%}
+#pic svg path,#pic svg polygon{cursor:pointer;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+#gl{cursor:grab;touch-action:none}
+#hint{inset:auto auto 10px 12px!important;width:auto!important;height:auto!important;background:#fff;padding:3px 8px;font-size:13px;color:var(--soft);pointer-events:none}
 .full{--c:#15171a}.empty{--c:#ff5a1f}.check{--c:#0057b8}.hidden{--c:#8a9091}
-polygon.full{fill:#15171a33;stroke:#fff}polygon.empty{fill:#ff5a1f40;stroke:#ff5a1f}polygon.check{fill:#0057b840;stroke:#6db0ff;stroke-dasharray:10 6}polygon.hidden{fill:#8a909166;stroke:#d5d9d9;stroke-dasharray:3 6}
-polygon.sel{stroke-width:8;fill-opacity:.55}
+.shape{stroke-width:2}
+.shape.full{fill:#15171a40;stroke:#fff}.shape.empty{fill:#ff5a1f73;stroke:none}.shape.check{fill:#0057b866;stroke:#9cc8ff;stroke-dasharray:7 5}
+.shape:hover{fill-opacity:.8}
+.shape.sel{stroke:#fff;stroke-width:5;fill:#ff5a1fb0}
+.onmap.full{fill:#15171ab8;stroke:#fff}.onmap.check{fill:#0057b8b0}
+.eye{fill:#0057b8}.cone{fill:#0057b81c;pointer-events:none}
+#pic text{font:700 13px "Helvetica Neue",Helvetica,Arial,sans-serif;fill:#fff;text-anchor:middle;dominant-baseline:central;pointer-events:none}
 #detail{padding:12px 16px;min-height:92px}
 #detail strong{font-size:20px}
 #right{padding:12px 16px 24px}
@@ -58,61 +67,118 @@ a{color:var(--blue)}
 <dl id="sum"></dl>
 <main>
   <section id="left">
-    <nav><div class="set" id="cams"></div><div class="set"><button id="vid">Video, people blurred</button><button id="img">Still without people</button></div></nav>
-    <div id="pic"><img alt=""><video muted loop playsinline controls></video><svg></svg></div>
+    <nav><div class="set" id="tabs"><button data-v="map">Map</button><button data-v="3d">3D</button><button data-v="demo">Movement</button></div>
+      <div class="set" id="levels"></div><div class="set" id="kind"><button id="img">Still without people</button><button id="vid">Video, people blurred</button></div></nav>
+    <div id="pic"><img alt=""><video muted loop playsinline controls></video><canvas id="gl"></canvas><svg></svg><div id="hint">Drag to turn, scroll to zoom</div></div>
     <div id="detail" role="status"></div>
   </section>
   <section id="right">
     <h2>Where is it full, where is it empty?</h2>
-    <p>Each box is one storage location. Select one to see it in the picture.</p>
+    <p>Each box is one storage location. Select one to see it on the map or in the camera.</p>
     <div id="chart"></div>
-    <a href="occupancy.csv" download>Download as a table (CSV)</a>
+    <a href="occupancy.csv" download>Download as a table (CSV)</a>, <a href="map.ply" download>3D points (PLY)</a>
   </section>
 </main>
 <footer id="foot"></footer>
 <script src="result.js"></script>
+<script src="cloud.js"></script>
 <script>
 const $=s=>document.querySelector(s),NAME={full:'Full',empty:'Empty',check:'Check',hidden:"Can't see"};
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e};
 const all=RESULT.cameras.flatMap(c=>c.locations.map(l=>({...l,cam:c})));
-let cam=RESULT.cameras[RESULT.cameras.length-1],sel=null,video=false;
+const M=RESULT.map,NS='http://www.w3.org/2000/svg',LEVELS=['Floor','Middle','Top'];
+let cam=RESULT.cameras[0],sel=null,view='map',level='Floor',video=false;
+const svg=(t,at,parent)=>{const e=document.createElementNS(NS,t);for(const k in at)e.setAttribute(k,at[k]);parent?.append(e);return e};
 $('#site').textContent=`${RESULT.site}, ${RESULT.cameras.length} cameras, ${all.length} marked locations`;
 for(const[k,n]of[['full','Full'],['empty','Empty'],['check','Check by hand'],['hidden',"Camera can't see it"]]){const d=el('div');d.append(el('dt','',n),el('dd','',all.filter(l=>l.status===k).length));$('#sum').append(d)}
-for(const c of RESULT.cameras){const b=el('button','',c.name);b.onclick=()=>show(c,null);$('#cams').append(b)}
-$('#vid').onclick=()=>{video=true;show(cam,sel)};$('#img').onclick=()=>{video=false;show(cam,sel)};
+for(const c of RESULT.cameras){const b=el('button','',c.name);b.dataset.v=c.number;$('#tabs').append(b)}
+$('#tabs').onclick=e=>{const v=e.target.dataset.v;if(!v)return;if(v==='map'||v==='3d'||v==='demo')view=v;else{view='cam';cam=RESULT.cameras[v-1]}draw()};
+for(const n of LEVELS){const b=el('button','',n==='Floor'?'Floor level':n+' shelf');b.onclick=()=>{level=n;draw()};$('#levels').append(b)}
+$('#vid').onclick=()=>{video=true;draw()};$('#img').onclick=()=>{video=false;draw()};
 for(const c of RESULT.cameras){
   const t=el('table');t.append(el('caption','',c.name));
   const groups=new Map();
   for(const l of c.locations){const k=l.area==='Floor'?'Open floor':`${l.area.replace(' rack','')}, ${l.level.toLowerCase()}`;groups.set(k,[...(groups.get(k)||[]),l])}
   for(const[k,ls]of groups){
     const r=el('tr'),th=el('th','',k),td=el('td'),row=el('div','row');th.scope='row';
-    for(const l of ls){const b=el('button','tile '+l.status);b.dataset.id=l.id;b.append(el('b','',NAME[l.status]),l.id+(l.changed?', changed':''));b.onclick=()=>show(c,l.id);row.append(b)}
+    for(const l of ls){const b=el('button','tile '+l.status);b.dataset.id=l.id;b.append(el('b','',NAME[l.status]),l.id+(l.changed?', changed':''));b.onclick=()=>pick(c,l);row.append(b)}
     td.append(row);r.append(th,td);t.append(r);
   }
   $('#chart').append(t);
 }
-function show(c,id){
-  const other=c!==cam;cam=c;sel=id;
-  [...$('#cams').children].forEach((b,i)=>b.classList.toggle('on',RESULT.cameras[i]===c));
-  $('#vid').classList.toggle('on',video);$('#img').classList.toggle('on',!video);
-  const im=$('#pic img'),v=$('#pic video'),s=$('#pic svg');
-  im.src=`camera_${c.number}.jpg`;im.alt=`${c.name}: storage area without people`;
-  v.hidden=!video;v.style.display=video?'':'none';
-  if(video){if(other||!v.src)v.src=`camera_${c.number}.mp4`;v.play().catch(()=>{});s.style.pointerEvents='none'}else{v.pause();s.style.pointerEvents=''}
-  s.setAttribute('viewBox',`0 0 ${c.width} ${c.height}`);s.replaceChildren();
-  for(const l of [...c.locations].sort((a,b)=>(a.id===id)-(b.id===id))){
-    const p=document.createElementNS('http://www.w3.org/2000/svg','polygon');
-    p.setAttribute('points',l.outline.map(q=>q.join()).join(' '));p.setAttribute('class',l.status+(l.id===id?' sel':''));
-    const t=document.createElementNS('http://www.w3.org/2000/svg','title');t.textContent=`${l.id}: ${NAME[l.status]}`;p.append(t);p.onclick=()=>show(c,l.id);s.append(p);
-  }
-  document.querySelectorAll('.tile').forEach(b=>b.classList.toggle('sel',b.dataset.id===id));
-  const d=$('#detail'),l=c.locations.find(l=>l.id===id);d.replaceChildren();
-  if(!l){d.append(el('strong','',c.name),el('p','',`${c.locations.filter(l=>l.status==='empty').length} empty of ${c.locations.length} locations. Select an outline or a box for details.`));return}
-  d.append(el('strong','',`${l.id}: ${NAME[l.status]}`),el('p','',l.reason+'.'));
-  if(l.status!=='hidden')d.append(el('p','',(l.changed?'It looks different at the end of the video than at the start. ':'No change between the start and the end of the video. ')+(l.hidden_share>.01?`Covered by people or vehicles ${Math.round(100*l.hidden_share)}% of the time.`:'Never covered.')));
+function pick(c,l){
+  sel=l.id;
+  if(view==='cam'||!l.middle){view='cam';cam=c}else{level=l.level;if(view==='demo')view='map'}
+  draw();
 }
-$('#foot').append(el('p','',`Video: ${RESULT.source}. People and everything that moves are blurred. ${RESULT.note}`),el('p','','The check tells whether goods are there, not which goods. A comparison with a warehouse management system needs the customer\'s own data.'));
-show(cam,null);
+function draw(){
+  const isCam=view==='cam',im=$('#pic img'),v=$('#pic video'),s=$('#pic svg');
+  document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===(isCam?String(cam.number):view)));
+  [...$('#levels').children].forEach((b,i)=>b.classList.toggle('on',LEVELS[i]===level));
+  $('#levels').hidden=view!=='map';$('#kind').hidden=!isCam;$('#vid').classList.toggle('on',video);$('#img').classList.toggle('on',!video);
+  const demo=view==='demo',film=demo||(isCam&&video);im.hidden=!isCam||video;v.hidden=!film;$('#pic').classList.toggle('wide',demo);$('#pic').style.background=view==='map'?'#fff':'';$('#gl').hidden=$('#hint').hidden=view!=='3d';s.style.display=view==='3d'||film?'none':'';
+  if(film){const f=demo?'demo.mp4':`camera_${cam.number}.mp4`;if(!v.src.endsWith(f))v.src=f;v.play().catch(()=>{})}else v.pause();
+  s.replaceChildren();
+  if(isCam){
+    im.src=`camera_${cam.number}.jpg`;im.alt=`${cam.name}: storage area without people`;
+    s.setAttribute('viewBox',`0 0 ${cam.width} ${cam.height}`);
+    for(const l of cam.locations){
+      if(!l.shape.length)continue;
+      const p=svg('path',{d:l.shape.map(q=>'M'+q.map(a=>a.join()).join('L')+'Z').join(''),class:`shape ${l.status}${l.id===sel?' sel':''}`},s);
+      svg('title',{},p).textContent=`${l.id}: ${NAME[l.status]}`;p.onclick=()=>pick(cam,l);
+    }
+  }else if(view==='map')drawMap(s);
+  document.querySelectorAll('.tile').forEach(b=>b.classList.toggle('sel',b.dataset.id===sel));
+  detail();
+}
+function drawMap(s){
+  // in centimeters, north up
+  const X=x=>100*(x-M.x0),Y=y=>100*(M.y1-y),W=X(M.x1),H=Y(M.y0),pts=q=>q.map(a=>X(a[0])+','+Y(a[1])).join(' ');
+  s.setAttribute('viewBox',`0 0 ${W} ${H}`);svg('rect',{width:W,height:H,fill:'#fff'},s);svg('image',{href:'floor.jpg',width:W,height:H},s);
+  for(const c of RESULT.cameras){const[x,y]=c.position,R=4,a=c.heading,h=c.half_view;svg('polygon',{class:'cone',points:pts([[x,y],...[-1,-.5,0,.5,1].map(k=>[x+R*Math.cos(a+k*h),y+R*Math.sin(a+k*h)])])},s)}
+  for(const l of [...all].sort((a,b)=>(a.id===sel)-(b.id===sel))){
+    if(!l.plan||l.level!==level)continue;
+    const p=svg('polygon',{points:pts(l.plan),class:`shape onmap ${l.status}${l.id===sel?' sel':''}`},s);
+    svg('title',{},p).textContent=`${l.id}: ${NAME[l.status]}`;p.onclick=()=>pick(l.cam,l);
+  }
+  for(const c of RESULT.cameras){const g=svg('g',{transform:`translate(${X(c.position[0])} ${Y(c.position[1])}) scale(${W/900})`},s);svg('circle',{r:13,class:'eye'},g);svg('text',{},g).textContent=c.number;g.style.cursor='pointer';g.onclick=()=>{view='cam';cam=c;draw()};svg('title',{},g).textContent='Open '+c.name}
+  const bar=svg('g',{transform:`translate(${W-230} ${H-40})`},s);svg('path',{d:'M0 0V14H200V0',fill:'none',stroke:'#15171a','stroke-width':2,'vector-effect':'non-scaling-stroke'},bar);const t=svg('text',{x:100,y:-12,style:`fill:#15171a;font-size:${13*W/900}px`},bar);t.textContent='2 m';
+}
+function detail(){
+  const d=$('#detail'),l=all.find(l=>l.id===sel);d.replaceChildren();
+  if(!l){d.append(el('strong','',view==='cam'?cam.name:view==='demo'?'Who moves where':'All cameras together'),el('p','',view==='cam'?`${cam.locations.filter(l=>l.status==='empty').length} empty of ${cam.locations.length} locations. Select a shape or a box for details.`:view==='demo'?'People and the forklift are found in every camera and placed on one floor plan. Numbers are only valid for this video; nobody is identified.':'Built from the four fixed cameras: their known positions plus estimated depth. Select a shape, a box, or a camera.'));return}
+  d.append(el('strong','',`${l.id}: ${NAME[l.status]}`),el('p','',l.reason+'.'));
+  if(l.status!=='hidden')d.append(el('p','',(l.changed?'It looks different at the end of the video than at the start. ':'No change during the video. ')+(l.hidden_share>.01?`Covered by people or vehicles ${Math.round(100*l.hidden_share)}% of the time. `:'')+(l.also.length?`Also seen as ${l.also.join(', ')}.`:'')));
+}
+// ---- 3D view
+const cv=$('#gl'),gl=cv.getContext('webgl',{antialias:true});
+if(gl){
+  const raw=Uint8Array.from(atob(CLOUD.data),c=>c.charCodeAt(0)),n=CLOUD.n,q=new Int16Array(raw.buffer,0,3*n),xyz=Float32Array.from(q,v=>v*CLOUD.unit),rgb=raw.subarray(6*n);
+  const sh=(t,x)=>{const o=gl.createShader(t);gl.shaderSource(o,x);gl.compileShader(o);return o},pr=gl.createProgram();
+  gl.attachShader(pr,sh(gl.VERTEX_SHADER,'attribute vec3 p;attribute vec3 c;uniform mat4 m;uniform float s;varying vec3 v;void main(){gl_Position=m*vec4(p,1.);gl_PointSize=clamp(s/gl_Position.w,1.5,14.);v=c;}'));
+  gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,'precision mediump float;varying vec3 v;void main(){gl_FragColor=vec4(v,1.);}'));gl.linkProgram(pr);gl.useProgram(pr);
+  const P=gl.getAttribLocation(pr,'p'),C=gl.getAttribLocation(pr,'c'),m=gl.getUniformLocation(pr,'m'),S=gl.getUniformLocation(pr,'s'),B=d=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,d,gl.STATIC_DRAW);return b},bp=B(xyz),bc=B(rgb),bl=gl.createBuffer();
+  gl.enable(gl.DEPTH_TEST);gl.clearColor(.914,.918,.918,1);
+  const eye={az:-1.2,el:.75,r:12,t:[(M.x0+M.x1)/2,(M.y0+M.y1)/2,.8]},sub=(a,b)=>a.map((v,i)=>v-b[i]),dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],cr=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],nm=a=>{const l=Math.hypot(...a);return a.map(v=>v/l)};
+  const seg=[];for(const c of RESULT.cameras){const[x,y,z]=c.position;for(const k of[-1,1])seg.push([x,y,z],[x+Math.cos(c.heading+k*c.half_view),y+Math.sin(c.heading+k*c.half_view),z-.5]);seg.push([x,y,z],[x,y,0])}
+  const lines=(pts,col)=>{gl.bindBuffer(gl.ARRAY_BUFFER,bl);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(pts.flat()),gl.DYNAMIC_DRAW);gl.vertexAttribPointer(P,3,gl.FLOAT,false,0,0);gl.disableVertexAttribArray(C);gl.vertexAttrib3f(C,...col);gl.drawArrays(gl.LINES,0,pts.length)};
+  (function frame(){
+    requestAnimationFrame(frame);if(view!=='3d')return;
+    const w=Math.round(cv.clientWidth*devicePixelRatio),h=Math.round(cv.clientHeight*devicePixelRatio);if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
+    const{az,el,r,t}=eye,e=[t[0]+r*Math.cos(el)*Math.cos(az),t[1]+r*Math.cos(el)*Math.sin(az),t[2]+r*Math.sin(el)],z=nm(sub(e,t)),x=nm(cr([0,0,1],z)),y=cr(z,x),f=1.7,nr=.05,fr=200;
+    const V=[x[0],y[0],z[0],0,x[1],y[1],z[1],0,x[2],y[2],z[2],0,-dot(x,e),-dot(y,e),-dot(z,e),1],Q=[f*h/w,0,0,0,0,f,0,0,0,0,(fr+nr)/(nr-fr),-1,0,0,2*fr*nr/(nr-fr),0],A=[];
+    for(let c=0;c<4;c++)for(let i=0;i<4;i++){let a=0;for(let k=0;k<4;k++)a+=Q[k*4+i]*V[c*4+k];A[c*4+i]=a}
+    gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.uniformMatrix4fv(m,false,A);gl.uniform1f(S,h*.042);gl.enableVertexAttribArray(P);
+    gl.bindBuffer(gl.ARRAY_BUFFER,bp);gl.vertexAttribPointer(P,3,gl.FLOAT,false,0,0);gl.enableVertexAttribArray(C);gl.bindBuffer(gl.ARRAY_BUFFER,bc);gl.vertexAttribPointer(C,3,gl.UNSIGNED_BYTE,true,0,0);gl.drawArrays(gl.POINTS,0,n);
+    lines(seg,[0,.34,.72]);
+    const l=all.find(l=>l.id===sel);if(l&&l.plan){const a=l.middle[2],k=[];l.plan.forEach((p,i)=>{const o=l.plan[(i+1)%l.plan.length];k.push([...p,a],[...o,a])});k.push([l.middle[0],l.middle[1],a],[l.middle[0],l.middle[1],3.6]);gl.disable(gl.DEPTH_TEST);lines(k,[1,.35,.12]);gl.enable(gl.DEPTH_TEST)}
+  })();
+  let drag=null;cv.onpointerdown=e=>{drag=[e.clientX,e.clientY];cv.setPointerCapture(e.pointerId)};cv.onpointerup=cv.onpointercancel=()=>drag=null;
+  cv.onpointermove=e=>{if(!drag)return;eye.az-=(e.clientX-drag[0])*.006;eye.el=Math.max(.05,Math.min(1.55,eye.el+(e.clientY-drag[1])*.006));drag=[e.clientX,e.clientY]};
+  cv.addEventListener('wheel',e=>{e.preventDefault();eye.r=Math.max(2,Math.min(50,eye.r*Math.exp(e.deltaY*.0012)))},{passive:false});
+}else $('#hint').textContent='This browser cannot show the 3D view.';
+$('#foot').append(el('p','',`Video: ${RESULT.source}. People are blurred: shape and movement stay visible, faces do not. ${RESULT.note}`),el('p','','The check tells whether goods are there, not which goods. A comparison with a warehouse management system needs the customer\'s own data.'));
+draw();
 </script>
 </body>
 </html>
