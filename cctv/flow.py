@@ -1,7 +1,6 @@
 """Step 1c: connects the outlines from frame to frame with optical flow, so they move with the people. Cached."""
 import argparse
 import json
-from collections import deque
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -120,46 +119,60 @@ class Links:
 		return [p for p in out if len(p) >= 5]
 
 
-def steady(video, shapes, boxes, step):
-	"""Outline of all people at every frame, and the linked boxes."""
+def steady(video, layers, step, reach, first=0, last=None, visit=None):
+	"""Outlines that move with the picture. layers: per kind of thing a dict from frame to mask, one mask per look.
+	Every look is averaged with `reach` neighbors on both sides, moved to the same moment, so single wrong outlines
+	lose the vote. Returns per layer the packed outline of every frame. visit(interval, frame) sees every interval."""
 	dis = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_FAST)
-	cap, links, out, window = cv2.VideoCapture(str(video)), Links(), [], deque(maxlen=3)
+	cap, flows, out, far = cv2.VideoCapture(str(video)), {}, [[] for _ in layers], max(reach)
 
-	def shape(i):
-		return (cv2.resize(shapes[i], SIZE, interpolation=cv2.INTER_AREA) > 0).astype(np.float32) if i in shapes else np.zeros(SIZE[::-1], np.float32)
+	def shape(layer, i):
+		if i not in layer:
+			return np.zeros(SIZE[::-1], np.float32)
+		return (cv2.resize(layer[i].astype(np.uint8), SIZE, interpolation=cv2.INTER_AREA) > 0).astype(np.float32)
 
-	def calm(before, after, now):
-		"""A look together with its neighbors, moved to the same moment: single wrong outlines lose the vote."""
-		a = before.forward(shape(now - step))[-1] if before else shape(now)
-		b = after.backward(shape(now + step))[0] if after else shape(now)
-		return cv2.GaussianBlur(0.25 * a + 0.5 * shape(now) + 0.25 * b, (0, 0), 1.5)
+	def calm(layer, reach, now):
+		total, weight = (reach + 1) * shape(layer, now), reach + 1
+		for way in (-1, 1):
+			for k in range(1, reach + 1):
+				path = [now + way * step * j for j in range(k, 0, -1)]  # from the neighbor back to now
+				starts = path if way < 0 else [p - step for p in path]
+				if any(p not in flows for p in starts):
+					break
+				m = shape(layer, path[0])
+				if m.any():
+					for p in starts:
+						m = flows[p].forward(m)[-1] if way < 0 else flows[p].backward(m)[0]
+				total, weight = total + (reach + 1 - k) * m, weight + reach + 1 - k
+		return cv2.GaussianBlur(total / weight, (0, 0), 1.5)
 
-	def draw(before, this, after, start):
-		n = len(this.there)
-		a, b = this.forward(calm(before, this, start)), this.backward(calm(this, after, start + n))
-		for k in range(n):
-			out.append(np.packbits((1 - k / n) * a[k] + k / n * b[k] > 0.5))
+	def draw(start):
+		n = len(flows[start].there)
+		for layer, r, frames in zip(layers, reach, out):
+			a, b = flows[start].forward(calm(layer, r, start)), flows[start].backward(calm(layer, r, start + n))
+			frames += [np.packbits((1 - k / n) * a[k] + k / n * b[k] > 0.5) for k in range(n)]
 
-	gray, i = [], 0
-	while cap.grab():
-		gray.append(cv2.cvtColor(cv2.resize(cap.retrieve()[1], SIZE, interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY))
-		if i == 0:
-			links.add(0, single_boxes(boxes.get(0, []), 0.2), [])
-		elif i % step == 0:
-			window.append((Interval(gray, dis), i - step))
-			this, start = window[-1]
-			mask = shape(start)
-			links.add(i // step, single_boxes(boxes.get(i, []), 0.2), [this.move(k["now"], mask) for k in links.open])
-			if len(window) == 2 and start == step:
-				draw(None, window[0][0], this, 0)
-			elif len(window) == 3:
-				draw(window[0][0], window[1][0], this, window[1][1])
-			gray = gray[-1:]
+	gray, i, drawn = [], 0, first
+	while (last is None or i <= last) and cap.grab():
+		if i >= first:
+			gray.append(cv2.cvtColor(cv2.resize(cap.retrieve()[1], SIZE, interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY))
+			if i % step == 0 and i > first:
+				flows[i - step] = Interval(gray, dis)
+				gray = gray[-1:]
+				if visit:
+					visit(flows[i - step], i)
+				while drawn + far * step < i - step:
+					draw(drawn)
+					drawn += step
+				for old in [p for p in flows if p < drawn - far * step]:
+					del flows[old]
 		i += 1
-	draw(window[-2][0], window[-1][0], None, window[-1][1])
-	while len(out) < i:  # the last frames after the last look
-		out.append(out[-1])
-	return np.stack(out), links.paths()
+	while drawn in flows:
+		draw(drawn)
+		drawn += step
+	for frames in out:  # the last frames after the last look
+		frames += [frames[-1]] * (i - first - len(frames))
+	return [np.stack(frames) for frames in out]
 
 
 def run(job):
@@ -170,7 +183,16 @@ def run(job):
 	p = json.loads(people.read_text())
 	with np.load(silhouettes) as z:
 		shapes = {int(k): z[k] for k in z.files}
-	outlines, links = steady(video, shapes, {int(k): v for k, v in p["boxes"].items()}, p["step"])
+	step, links = p["step"], Links()
+	boxes = lambda i: single_boxes(p["boxes"].get(str(i), []), 0.2)
+	links.add(0, boxes(0), [])
+
+	def follow(flow, i):
+		k = i - step
+		mask = cv2.resize(shapes[k], SIZE, interpolation=cv2.INTER_NEAREST) > 0 if k in shapes else np.zeros(SIZE[::-1], bool)
+		links.add(i // step, boxes(i), [flow.move(o["now"], mask) for o in links.open])
+
+	outlines, links = steady(video, [shapes], step, [1], visit=follow)[0], links.paths()
 	part = out.with_name("part_" + out.name)
 	np.savez_compressed(part, outlines=outlines, links=json.dumps(links))
 	part.rename(out)

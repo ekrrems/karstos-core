@@ -52,9 +52,8 @@ class Scene:
 		self.result = json.loads((out / "result.js").read_text()[len("const RESULT = "):].rstrip().rstrip(";"))
 		t = json.loads((out / "tracks.json").read_text())
 		self.rate, self.people, self.cars = t["looks_per_second"], t["people"], t["vehicles"]
-		load = lambda p: {int(i): z[i] for z in [np.load(p)] for i in z.files}
 		self.outlines = [np.load(p)["outlines"] for p in sorted((out / "cache").glob("flow_*.npz"))]
-		self.car_shapes = [load(p) for p in sorted((out / "cache").glob("vehicles_*.npz"))]
+		self.car_shapes = [dict(np.load(p)) for p in sorted((out / "cache").glob("vehicles_*.npz"))]
 		self.step = 6  # video frames per look
 		self.plan = self.draw_plan()
 
@@ -138,27 +137,19 @@ class Scene:
 		return img, len(here), sum(p is not None for _, p in cars)
 
 	# Cameras
-	def shape(self, store, t, w, h):
-		"""Shape at look t. In between, both neighbors move towards each other and blend."""
-		a = int(np.floor(t))
-		found = [(store[i].astype(np.float32).clip(0, 1), abs(i - t)) for i in ((a, a + 1) if t > a else (a,)) if i in store]
-		if not found:
+	def outline(self, frames, i, w, h):
+		"""The outline of frame i, or None if there is nothing."""
+		if not 0 <= i < len(frames) or not frames[i].any():
 			return None
-		if len(found) == 2:
-			mid = [np.array([np.nonzero(m.max(0))[0].mean(), np.nonzero(m.max(1))[0].mean()]) if m.any() else np.zeros(2) for m, _ in found]
-			way = mid[1] - mid[0]
-			moves = (found[0][1] * way, -found[1][1] * way)
-			m = sum((1 - far) * cv2.warpAffine(m, np.float32([[1, 0, d[0]], [0, 1, d[1]]]), m.shape[::-1]) for (m, far), d in zip(found, moves))
-		else:
-			m = found[0][0]
-		return cv2.resize(cv2.GaussianBlur(m, (0, 0), 2), (w, h), interpolation=cv2.INTER_LINEAR) > 0.5
+		return cv2.resize(np.unpackbits(frames[i]).reshape(540, 960).astype(np.float32), (w, h), interpolation=cv2.INTER_LINEAR) > 0.5
 
 	def camera_panel(self, n, frame, t, size=TILE, name=True):
 		cam = self.result["cameras"][n]
 		h, w = frame.shape[:2]
-		flow = self.outlines[n][min(round(t * self.step), len(self.outlines[n]) - 1)]
-		people = cv2.resize(np.unpackbits(flow).reshape(540, 960).astype(np.float32), (w, h), interpolation=cv2.INTER_LINEAR) > 0.5
-		car = self.shape(self.car_shapes[n], t, w, h)
+		i, v = min(round(t * self.step), len(self.outlines[n]) - 1), self.car_shapes[n]
+		k = i - v["first"]
+		car = self.outline(v["vehicle"], k, w, h)
+		people = self.outline(v["people"], k, w, h) if 0 <= k < len(v["people"]) else self.outline(self.outlines[n], i, w, h)
 		tint, mark = frame.copy(), None
 		if people is not None:
 			tint[people] = PERSON

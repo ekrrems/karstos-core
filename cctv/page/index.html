@@ -186,14 +186,22 @@ function tick(now){
 		if(v.readyState&&!v.seeking&&Math.abs(v.currentTime-t)>(playing?.3:.06))v.currentTime=t;
 		if(playing&&v.paused)v.play().catch(()=>{});else if(!playing&&!v.paused)v.pause();
 	}
-	if(plan.isConnected)moving();
+	if(plan.isConnected)moving();drawTags();
 	const look=Math.floor(t*LIVE.rate);if(look===last)return;last=look;
 	$('#clock').replaceChildren(`${mmss(t)} / ${mmss(D)}`,el('small','','Recorded clip'));$('#at').value=t;
-	for(const c of RESULT.cameras){const g=wall.querySelector(`[data-cam="${c.number}"] .tag`),v=LIVE.vehicles.find(v=>v.boxes[c.number]?.[look]),b=v?.boxes[c.number][look];g.hidden=!b;if(b){g.textContent=v.name;g.style.left=Math.max(6,Math.min(94,50*(b[0]+b[2])/c.width))+'%';g.style.top=Math.max(7,100*b[1]/c.height-.5)+'%'}}
 	const p=people(),here=RESULT.vehicles.map(v=>[v,stay(v)]).filter(x=>x[1]),next=RESULT.vehicles.flatMap(v=>v.visits).find(s=>s.from>t);
 	tell.people[0].textContent=p.length;const away=p.filter(q=>!q.seen).length;tell.people[1].textContent=away?`${away} out of view, last place shown`:'all in view, not identified';
 	tell.fork[0].textContent=here.length?here[0][1].aisle:'Not in view';tell.fork[1].textContent=here.length?`since ${mmss(here[0][1].from)}`:next?`comes at ${mmss(next.from)}`:'has left';
 	for(const a of WAYS){const n=p.filter(q=>aisleAt(q.at)===a.name).length;nowIn[a.name].textContent=[here.some(x=>x[1].aisle===a.name)&&'Forklift',n&&`${n} ${n>1?'people':'person'}`].filter(Boolean).join(', ')||'Free'}
+}
+// vehicle names on the videos, gliding between two looks
+function drawTags(){
+	const x=t*LIVE.rate,i=Math.floor(x);
+	for(const c of RESULT.cameras){
+		const g=wall.querySelector(`[data-cam="${c.number}"] .tag`),v=LIVE.vehicles.find(v=>v.boxes[c.number]?.[i]),a=v?.boxes[c.number][i];g.hidden=!a;if(!a)continue;
+		const n=v.boxes[c.number][i+1]||a,b=a.map((p,k)=>p+(n[k]-p)*(x-i));
+		g.textContent=v.name;g.style.left=Math.max(6,Math.min(94,50*(b[0]+b[2])/c.width))+'%';g.style.top=Math.max(7,100*b[1]/c.height-.5)+'%';
+	}
 }
 // floor plan, in centimeters, north up
 const X=x=>100*(x-M.x0),Y=y=>100*(M.y1-y),W=X(M.x1),H=Y(M.y0),U=W/900;

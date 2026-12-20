@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 
 from depth import Calibration
-from flow import overlap, single_boxes
+from flow import SIZE, overlap, single_boxes, steady
 from occupancy import OccupancyJudge
 from process import Camera, moving
 from segment import Segmenter
@@ -25,6 +25,7 @@ HOLD = 150            # looks, a person out of view keeps the dot at the last pl
 WALK = 0.3            # m per look while out of sight
 MIN_LOOKS = 20        # 4 s, shorter tracks are noise
 TRUCK = (2.6, 1.3, 2.4)  # m, length, width and height of a forklift
+CLOSE = 4             # m from the camera; closer, a small error of the position is large in the picture
 REACH = 13            # m from the camera
 
 
@@ -264,7 +265,7 @@ def smooth(track):
 
 def cut_out(job):
 	"""The vehicle's shape in one camera, at the place the clearest cameras agreed on."""
-	cam, video, cache, sensor, still, models, number, path, start = job
+	cam, video, cache, sensor, still, models, number, path, start, people = job
 	cv2.setNumThreads(2)
 	cal, c = Calibration(sensor), Camera(cam, video, cache / f"people_{cam['id']}.json", cache / f"silhouettes_{cam['id']}.npz")
 	clean, seg = cv2.GaussianBlur(cv2.imread(str(still)), (0, 0), 2), Segmenter(models, 2)
@@ -304,6 +305,11 @@ def cut_out(job):
 			before = None
 			how["none"] += 1
 			continue
+		room = np.ones((h, w), np.uint8)
+		if z.min() > CLOSE:  # its light and shadow on the floor move too, but lie outside the vehicle's size
+			room[:] = 0
+			room[y0:int(min(h, v.max() + 0.06 * np.ptp(v))), x0:x1] = 1
+			m &= room
 		ys, xs = np.where(m > 0)
 		tight = [int(np.percentile(xs, 1)), int(np.percentile(ys, 1)), int(np.percentile(xs, 99)), int(np.percentile(ys, 99))]
 		core = np.unravel_index(cv2.distanceTransform(m, cv2.DIST_L2, 5).argmax(), m.shape)
@@ -327,6 +333,7 @@ def cut_out(job):
 			shape = m
 			how["moving"] += 1
 		shape = cv2.morphologyEx(cv2.morphologyEx(shape, cv2.MORPH_CLOSE, np.ones((21, 21), np.uint8)), cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))
+		shape = np.ascontiguousarray(shape & room)
 		edges, _ = cv2.findContours(shape, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
 		if not edges:
 			continue
@@ -335,9 +342,47 @@ def cut_out(job):
 		if best_fit > 0.6:
 			before = (shape.copy(), tight)
 		bx, by, bw, bh = cv2.boundingRect(shape)
-		shapes[str(t + start)], boxes[str(t + start)] = shape[::2, ::2], [bx, by, bx + bw, by + bh]
-	np.savez_compressed(cache / f"vehicles_{number}.npz", **shapes)
+		shapes[(t + start) * c.step], boxes[t + start] = shape[::2, ::2], [bx, by, bx + bw, by + bh]
+	if not shapes:
+		np.savez_compressed(cache / f"vehicles_{number}.npz", first=0, vehicle=np.zeros((0, SIZE[0] * SIZE[1] // 8), np.uint8), people=np.zeros((0, 0), np.uint8))
+		return {}, how
+
+	# the driver belongs to the vehicle's outline, people next to it do not
+	walking = {i: (s > 0).astype(np.uint8) for i, s in c.shapes.items()}
+	for t, v in boxes.items():
+		i, others = t * c.step, np.zeros(SIZE[::-1], np.uint8)
+		if i not in walking:
+			continue
+		near, driver = [expected(cal, k["path"][t - k["start"]]) for k in people if 0 <= t - k["start"] < len(k["path"])], np.zeros(SIZE[::-1], np.uint8)
+		for b in c.boxes.get(i, []):
+			x0, y0, x1, y1 = (max(0, int(q / 2)) for q in (b[0] - 8, b[1] - 8, b[2] + 8, b[3] + 8))
+			inside = v[0] - 15 <= (b[0] + b[2]) / 2 <= v[2] + 15 and v[1] - 15 <= (b[1] + b[3]) / 2 <= v[3] + 15
+			(driver if inside and not any(n is not None and overlap(n, b) > 0.3 for n in near) else others)[y0:y1, x0:x1] = 1
+		driver &= walking[i] & (1 - others)
+		walking[i] &= 1 - driver
+		both = cv2.morphologyEx(np.pad(shapes[i] | driver, 20), cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8))[20:-20, 20:-20]
+		edges, _ = cv2.findContours(both, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+		cv2.drawContours(both, [max(edges, key=cv2.contourArea)], -1, 1, -1)
+		shapes[i] = both
+	first, last = max(0, min(shapes) - 4 * c.step), min(c.frames - 1, max(shapes) + 4 * c.step)
+	vehicle, walking = steady(video, [shapes, walking], c.step, [3, 1], first, last)
+	np.savez_compressed(cache / f"vehicles_{number}.npz", first=first, vehicle=vehicle, people=walking)
+	boxes = {}
+	for i in range(0, len(vehicle), c.step):
+		m = np.unpackbits(vehicle[i]).reshape(SIZE[::-1])
+		if m.sum() > 200:
+			x, y, bw, bh = cv2.boundingRect(m)
+			boxes[str((first + i) // c.step)] = [2 * x, 2 * y, 2 * (x + bw), 2 * (y + bh)]
 	return boxes, how
+
+
+def expected(cal, at):
+	"""The box in which a camera should see somebody standing at a place."""
+	u, v, z = cal.project(np.array([[*at, 0.0], [*at, PERSON_HEIGHT]]))
+	if not np.isfinite(z).all():
+		return None
+	half = 0.3 * cal.K[0, 0] / z[0]
+	return [u.min() - half, v[1], u.max() + half, v[0]]
 
 
 def drives(path, cars):
@@ -415,7 +460,7 @@ def main():
 		raise SystemExit("more than one moving vehicle: cut_out() handles only one so far")
 	for c in cars:
 		with ProcessPoolExecutor(4) as pool:
-			done = list(pool.map(cut_out, [(*j, c["path"], c["start"]) for j in jobs]))
+			done = list(pool.map(cut_out, [(*j, c["path"], c["start"], people) for j in jobs]))
 		c["boxes"] = {str(i): b for i, (b, _) in enumerate(done, 1)}
 		for i, (_, how) in enumerate(done, 1):
 			print(f"forklift in camera {i}: {how['model']} outlines from the model, {how['kept']} replaced by the last good one, {how['moving']} taken from what moves")
