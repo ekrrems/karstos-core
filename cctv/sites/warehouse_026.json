@@ -1,0 +1,89 @@
+{
+  "name": "Warehouse_026",
+  "source": "NVIDIA PhysicalAI-SmartSpaces, MTMC_Tracking_2026/test/Warehouse_026 (CC BY 4.0)",
+  "note": "Location names are ours, not the warehouse's. Outlines are in pixels of the 1920x1080 image.",
+  "plan": {
+    "note": "Meters on the floor plan. Measured from the rack feet, which four cameras agree on to about 0.2 m. beams: shelf heights.",
+    "racks": [
+      {"name": "North-west", "x": [-13.4, -8.4], "y": [-0.1, 2.35], "beams": [1.55, 3.0]},
+      {"name": "North-east", "x": [-5.4, -0.6], "y": [0.25, 2.35], "beams": [1.95, 3.25]},
+      {"name": "South-west", "x": [-12.9, -8.2], "y": [-4.75, -2.6], "beams": [1.85, 3.1]},
+      {"name": "South-east", "x": [-5.1, -0.4], "y": [-4.72, -2.5], "beams": [1.87, 3.2]}
+    ],
+    "bay": 2.5,
+    "aisles": [
+      {"name": "Aisle 1", "along": "x", "x": [-5.2, 0.0], "y": [-2.5, 0.0]},
+      {"name": "Aisle 2", "along": "x", "x": [-13.0, -8.2], "y": [-2.5, 0.0]},
+      {"name": "Aisle 3", "along": "y", "x": [-8.2, -5.2], "y": [0.0, 3.7]},
+      {"name": "Aisle 4", "along": "y", "x": [-8.2, -5.2], "y": [-8.0, -2.5]},
+      {"name": "Crossing", "along": "x", "x": [-8.2, -5.2], "y": [-2.5, 0.0]}
+    ],
+    "needed_width": 2.0
+  },
+  "cameras": [
+    {"id": "Camera_0000", "name": "Camera 1", "aisle": "Aisle 1", "locations": [
+      {"id": "1-L-T1", "kind": "rack", "area": "Left rack", "level": "Top", "outline": [[300,0],[600,0],[605,45],[330,85]]},
+      {"id": "1-L-M1", "kind": "rack", "area": "Left rack", "level": "Middle", "outline": [[0,400],[90,410],[225,640],[0,770]]},
+      {"id": "1-L-M2", "kind": "rack", "area": "Left rack", "level": "Middle", "outline": [[365,140],[500,130],[560,370],[440,440]]},
+      {"id": "1-L-M3", "kind": "rack", "area": "Left rack", "level": "Middle", "outline": [[500,105],[580,105],[650,290],[560,345]]},
+      {"id": "1-L-F1", "kind": "rack", "area": "Left rack", "level": "Floor", "outline": [[0,850],[350,860],[430,1010],[330,1080],[0,1080]]},
+      {"id": "1-L-F2", "kind": "rack", "area": "Left rack", "level": "Floor", "outline": [[165,720],[480,670],[535,880],[400,970]]},
+      {"id": "1-L-F3", "kind": "rack", "area": "Left rack", "level": "Floor", "outline": [[465,470],[685,455],[720,590],[610,690]]},
+      {"id": "1-F-1", "kind": "floor", "area": "Floor", "level": "Floor", "outline": [[600,600],[810,590],[830,670],[770,790],[600,770]]},
+      {"id": "1-F-2", "kind": "floor", "area": "Floor", "level": "Floor", "outline": [[840,620],[1135,620],[1140,940],[800,900]]},
+      {"id": "1-F-3", "kind": "floor", "area": "Floor", "level": "Floor", "outline": [[880,290],[1110,290],[1135,430],[850,430]]},
+      {"id": "1-R-1", "kind": "rack", "area": "Right rack", "level": "Middle", "blocked": "A pallet right in front of the camera hides this rack", "outline": [[1250,0],[1920,0],[1920,1080],[1450,1080]]}
+    ]},
+    {"id": "Camera_0001", "name": "Camera 2", "aisle": "Aisle 2", "locations": [
+      {"id": "2-L-T1", "kind": "rack", "area": "Left rack", "level": "Top", "blocked": "Only the bottom of the pallet is in the picture", "outline": [[0,0],[930,0],[930,25],[0,60]]},
+      {"id": "2-L-M1", "kind": "rack", "area": "Left rack", "level": "Middle", "outline": [[0,510],[60,570],[160,760],[0,830]]},
+      {"id": "2-L-M2", "kind": "rack", "area": "Left rack", "level": "Middle", "outline": [[100,500],[430,470],[470,590],[215,735]]},
+      {"id": "2-L-M3", "kind": "rack", "area": "Left rack", "level": "Middle", "outline": [[290,210],[650,190],[700,440],[520,550],[370,440]]},
+      {"id": "2-L-M4", "kind": "rack", "area": "Left rack", "level": "Middle", "outline": [[680,270],[820,280],[855,370],[735,435]]},
+      {"id": "2-L-M5", "kind": "rack", "area": "Left rack", "level": "Middle", "outline": [[715,145],[910,138],[930,315],[820,350]]},
+      {"id": "2-L-F1", "kind": "rack", "area": "Left rack", "level": "Floor", "outline": [[280,790],[540,720],[590,880],[410,1070]]},
+      {"id": "2-L-F2", "kind": "rack", "area": "Left rack", "level": "Floor", "outline": [[490,690],[680,660],[770,740],[660,875]]},
+      {"id": "2-L-F3", "kind": "rack", "area": "Left rack", "level": "Floor", "outline": [[660,560],[830,550],[875,620],[800,715]]},
+      {"id": "2-L-F4", "kind": "rack", "area": "Left rack", "level": "Floor", "outline": [[800,400],[945,375],[955,550],[885,615]]},
+      {"id": "2-F-1", "kind": "floor", "area": "Floor", "level": "Floor", "outline": [[1300,320],[1390,320],[1390,400],[1290,390]]},
+      {"id": "2-F-2", "kind": "floor", "area": "Floor", "level": "Floor", "outline": [[980,520],[1320,550],[1260,820],[900,700]]},
+      {"id": "2-F-3", "kind": "floor", "area": "Floor", "level": "Floor", "outline": [[640,900],[870,740],[1230,860],[1190,1060],[640,1010]]},
+      {"id": "2-R-1", "kind": "rack", "area": "Right rack", "level": "Middle", "blocked": "Seen from the side: single positions cannot be told apart", "outline": [[1480,190],[1640,190],[1420,1080],[1290,1080]]}
+    ]},
+    {"id": "Camera_0002", "name": "Camera 3", "aisle": "Aisle 3", "locations": [
+      {"id": "3-L-T1", "kind": "rack", "area": "Left rack", "level": "Top", "outline": [[75,0],[250,0],[270,85],[90,85]]},
+      {"id": "3-L-T2", "kind": "rack", "area": "Left rack", "level": "Top", "outline": [[255,0],[385,0],[400,100],[280,100]]},
+      {"id": "3-L-M1", "kind": "rack", "area": "Left rack", "level": "Middle", "outline": [[0,290],[235,285],[255,440],[250,575],[0,580]]},
+      {"id": "3-L-M2", "kind": "rack", "area": "Left rack", "level": "Middle", "outline": [[250,340],[440,315],[485,470],[485,570],[255,575]]},
+      {"id": "3-L-F1", "kind": "rack", "area": "Left rack", "level": "Floor", "outline": [[0,645],[300,640],[390,920],[350,985],[130,975]]},
+      {"id": "3-L-F2", "kind": "rack", "area": "Left rack", "level": "Floor", "outline": [[360,800],[480,730],[590,760],[640,980],[410,985]]},
+      {"id": "3-R-T1", "kind": "rack", "area": "Right rack", "level": "Top", "blocked": "Only the bottom of the pallets is in the picture", "outline": [[1510,0],[1920,0],[1920,60],[1520,60]]},
+      {"id": "3-R-M1", "kind": "rack", "area": "Right rack", "level": "Middle", "outline": [[1600,290],[1910,290],[1840,620],[1530,620]]},
+      {"id": "3-R-F1", "kind": "rack", "area": "Right rack", "level": "Floor", "outline": [[1370,720],[1500,720],[1665,905],[1640,980],[1420,980]]},
+      {"id": "3-R-F2", "kind": "rack", "area": "Right rack", "level": "Floor", "outline": [[1650,800],[1920,780],[1920,985],[1650,985]]},
+      {"id": "3-F-1", "kind": "floor", "area": "Floor", "level": "Floor", "outline": [[1080,405],[1160,398],[1168,475],[1082,475]]},
+      {"id": "3-F-2", "kind": "floor", "area": "Floor", "level": "Floor", "outline": [[830,540],[1230,540],[1250,720],[800,720]]},
+      {"id": "3-F-3", "kind": "floor", "area": "Floor", "level": "Floor", "outline": [[750,800],[1290,800],[1370,1060],[690,1060]]}
+    ]},
+    {"id": "Camera_0003", "name": "Camera 4", "aisle": "Aisle 4", "privacy_zones": [[[1830,960],[1920,960],[1920,1080],[1830,1080]]], "locations": [
+      {"id": "4-L-T1", "kind": "rack", "area": "Left rack", "level": "Top", "outline": [[60,0],[205,0],[225,85],[90,85]]},
+      {"id": "4-L-T2", "kind": "rack", "area": "Left rack", "level": "Top", "outline": [[345,0],[590,0],[600,80],[360,85]]},
+      {"id": "4-L-M1", "kind": "rack", "area": "Left rack", "level": "Middle", "outline": [[0,200],[280,200],[300,365],[0,365]]},
+      {"id": "4-L-M2", "kind": "rack", "area": "Left rack", "level": "Middle", "outline": [[300,215],[600,205],[625,370],[315,385]]},
+      {"id": "4-L-F1", "kind": "rack", "area": "Left rack", "level": "Floor", "outline": [[0,480],[215,460],[275,690],[60,700]]},
+      {"id": "4-L-F2", "kind": "rack", "area": "Left rack", "level": "Floor", "outline": [[275,470],[640,440],[690,690],[320,710]]},
+      {"id": "4-R-T1", "kind": "rack", "area": "Right rack", "level": "Top", "outline": [[1340,0],[1600,0],[1590,65],[1340,70]]},
+      {"id": "4-R-T2", "kind": "rack", "area": "Right rack", "level": "Top", "outline": [[1620,0],[1850,0],[1830,60],[1610,65]]},
+      {"id": "4-R-M1", "kind": "rack", "area": "Right rack", "level": "Middle", "outline": [[1240,135],[1430,135],[1440,395],[1290,395]]},
+      {"id": "4-R-M2", "kind": "rack", "area": "Right rack", "level": "Middle", "outline": [[1470,150],[1765,150],[1740,385],[1450,360]]},
+      {"id": "4-R-M3", "kind": "rack", "area": "Right rack", "level": "Middle", "outline": [[1790,235],[1920,235],[1920,385],[1790,385]]},
+      {"id": "4-R-F1", "kind": "rack", "area": "Right rack", "level": "Floor", "outline": [[1250,440],[1400,445],[1380,720],[1250,720]]},
+      {"id": "4-R-F2", "kind": "rack", "area": "Right rack", "level": "Floor", "outline": [[1410,425],[1670,425],[1620,690],[1385,710]]},
+      {"id": "4-R-F3", "kind": "rack", "area": "Right rack", "level": "Floor", "outline": [[1740,440],[1915,480],[1860,715],[1670,715]]},
+      {"id": "4-F-1", "kind": "floor", "area": "Floor", "level": "Floor", "outline": [[760,535],[865,535],[875,655],[750,655]]},
+      {"id": "4-F-2", "kind": "floor", "area": "Floor", "level": "Floor", "outline": [[250,715],[740,725],[760,780],[690,980],[40,975]]},
+      {"id": "4-F-3", "kind": "floor", "area": "Floor", "level": "Floor", "outline": [[910,400],[1080,400],[1150,680],[885,680]]},
+      {"id": "4-F-4", "kind": "floor", "area": "Floor", "level": "Floor", "outline": [[900,760],[1700,760],[1780,1060],[860,1060]]}
+    ]}
+  ]
+}

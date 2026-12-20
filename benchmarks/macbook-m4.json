@@ -1,0 +1,61 @@
+{
+ "name": "macbook-m4",
+ "date": "2026-12-20",
+ "computer": {
+  "processor": "Apple M4",
+  "cores": 10,
+  "memory_gb": 24,
+  "system": "Darwin arm64"
+ },
+ "threads": 8,
+ "runs_on": "processor only",
+ "note": "the live simulator was open in the background (about 0.3 of 10 cores)",
+ "camera": {
+  "steps": {
+   "read the picture": {
+    "median_ms": 0.7,
+    "slowest_ms": 1.4,
+    "times": 52
+   },
+   "find people": {
+    "median_ms": 825.0,
+    "slowest_ms": 904.4,
+    "times": 52
+   },
+   "cut out shapes": {
+    "median_ms": 648.0,
+    "slowest_ms": 783.9,
+    "times": 43
+   },
+   "blur": {
+    "median_ms": 42.2,
+    "slowest_ms": 56.6,
+    "times": 52
+   },
+   "full or empty, per location": {
+    "median_ms": 48.1,
+    "slowest_ms": 65.2,
+    "times": 56
+   }
+  },
+  "frame_ms": 1515.9,
+  "frames_per_second": 0.66
+ },
+ "core": {
+  "recording": {
+   "frames": 260,
+   "seconds": {
+    "features": 2.3,
+    "matching": 7.6,
+    "mapping": 7.4,
+    "total": 17.3
+   },
+   "frame_ms": 66.5
+  },
+  "phone": {
+   "frames": 400,
+   "frame_ms": 92,
+   "slowest_ms": 533
+  }
+ }
+}

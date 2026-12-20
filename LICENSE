@@ -1,0 +1,34 @@
+Karstos Source Viewing License
+
+Copyright (c) 2026 Ekrem S Ozturk (Karstos Robotics). All rights reserved.
+
+"The Software" means everything in this repository: source code, documentation
+and configuration, except the third-party material listed in THIRD_PARTY.md.
+
+1. What is free of charge
+   If the copyright holder has given you access to this repository, or has made
+   it public, you may read the Software to learn how it works and to decide
+   whether you want to buy a license.
+
+2. What needs a paid license
+   Everything else needs a written license agreement with the copyright holder,
+   signed before you start. This includes running the Software, for business or
+   other purposes; copying or changing it; using parts of it in other software;
+   offering it as a service; and passing it on, in whole or in part.
+
+3. No other rights
+   This is not an open source license. Access to the Software gives no rights
+   beyond section 1, and no rights to the name or logo of Karstos Robotics.
+   Rights that mandatory law gives you, or that you have under the terms of the
+   platform hosting this repository, remain unaffected.
+
+4. No warranty
+   For viewing under section 1, the Software is provided "as is", without
+   warranty of any kind, as far as the law allows. Warranty and liability for
+   paid use are set out in the license agreement.
+
+5. Third-party material
+   Third-party software, models and data keep their own licenses, listed in
+   THIRD_PARTY.md. Nothing here limits the rights those licenses give.
+
+To ask for a license, contact the owner of this repository.

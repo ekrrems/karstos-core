@@ -116,6 +116,26 @@ Autopilot on three layouts (2 aisles, 6 bays, 3 levels; `--headless`), each endi
 - The simulated VIO drifts in position only. Real ARKit heading drifts too, which is not tested yet.
 - On one recorded 238-keyframe walk, batch `karstos_map` registered only 21 frames: it has no VIO bridging.
 
+## Storage check from fixed cameras
+
+![storage check demo](docs/cctv_demo.gif)
+
+`bash scripts/run_cctv.sh` takes the video of a few fixed cameras, blurs the people, puts everything on one floor plan and shows which storage locations are full, empty or unclear. See [cctv/README.md](cctv/README.md).
+
+Demo video: NVIDIA PhysicalAI-SmartSpaces, CC BY 4.0, modified.
+
+## Speed
+
+Measured on an Apple M4 with 10 cores (`benchmarks/macbook-m4.json`), processor only:
+
+| Job | One frame | Frames per second |
+|---|---|---|
+| Phone walk, live map (640x480 keyframe) | 92 ms, slowest 533 ms | about 11 |
+| Recording to map, 260 frames in 17 s | 66 ms | about 15 |
+| Fixed camera, people blurred (1920x1080) | 1516 ms | 0.7 |
+
+Measure another computer with `cctv/benchmark.py --name <computer>`, compare with `--compare`.
+
 ## Dataset format (the Karstos frame format)
 
 ```
@@ -149,6 +169,10 @@ scripts/           build, lock, brew build, demo, live simulator, video -> datas
 4. **Pallet/label detection** -> slot table -> WMS comparison report.
 5. **GTSAM backend** (custom factors, incremental iSAM2) behind the same `bundle.hpp` interface.
 
-## Licenses of dependencies
+## License
+
+Not open source. You may read the code; using it needs a paid license: see [LICENSE](LICENSE). Third-party parts keep their own licenses: see [THIRD_PARTY.md](THIRD_PARTY.md).
+
+### Dependencies of the C++ core
 
 OpenCV (Apache 2.0), Ceres (BSD), Eigen (MPL2, header-only use). All fine for a closed commercial product; keep their notices. SIFT's patent expired in 2020.
