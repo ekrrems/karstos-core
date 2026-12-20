@@ -25,10 +25,14 @@ class Segmenter:
 
     def masks(self, boxes, points=None):
         """One mask per box. points (one box only): pixels that certainly belong to the object."""
+        return [options[int(score.argmax())] for score, options in self.options(boxes, points)]
+
+    def options(self, boxes, points=None):
+        """Per box the model's own scores and its three suggestions (part, whole, whole with surroundings)."""
         k = np.array([1024 / self.w, 1024 / self.h], np.float32)
         p = np.zeros((1, 1, 0, 2), np.float32) if points is None else (np.float32(points) * k)[None, None]
         iou, masks, _ = self.decoder.run(None, {
             **self.seen, "input_points": p, "input_labels": np.ones(p.shape[:3], np.int64),
             "input_boxes": (np.float32(boxes).reshape(-1, 2, 2) * k).reshape(1, -1, 4)})
-        return [cv2.resize(m[int(s.argmax())], (self.w, self.h), interpolation=cv2.INTER_LINEAR) > 0
+        return [(s, [cv2.resize(o, (self.w, self.h), interpolation=cv2.INTER_LINEAR) > 0 for o in m])
                 for s, m in zip(iou[0], masks[0])]

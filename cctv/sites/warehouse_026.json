@@ -2,6 +2,21 @@
   "name": "Warehouse_026",
   "source": "NVIDIA PhysicalAI-SmartSpaces, MTMC_Tracking_2026/test/Warehouse_026 (CC BY 4.0)",
   "note": "Location names are ours, not the warehouse's. Outlines are in pixels of the 1920x1080 image.",
+  "plan": {
+    "note": "Meters on the floor plan. Measured from the rack feet, which four cameras agree on to about 0.2 m. beams: shelf heights.",
+    "racks": [
+      {"name": "North-west", "x": [-13.4, -8.4], "y": [-0.1, 2.35], "beams": [1.55, 3.0]},
+      {"name": "North-east", "x": [-5.4, -0.6], "y": [0.25, 2.35], "beams": [1.95, 3.25]},
+      {"name": "South-west", "x": [-12.9, -8.2], "y": [-4.75, -2.6], "beams": [1.85, 3.1]},
+      {"name": "South-east", "x": [-5.1, -0.4], "y": [-4.72, -2.5], "beams": [1.87, 3.2]}
+    ],
+    "bay": 2.5,
+    "aisles": [
+      {"name": "Main aisle", "along": "y", "x": [-8.2, -5.2], "y": [-8.0, 3.7]},
+      {"name": "Cross aisle", "along": "x", "x": [-13.0, 0.0], "y": [-2.5, 0.0]}
+    ],
+    "needed_width": 2.0
+  },
   "cameras": [
     {"id": "Camera_0000", "name": "Camera 1", "locations": [
       {"id": "1-L-T1", "kind": "rack", "area": "Left rack", "level": "Top", "outline": [[300,0],[600,0],[605,45],[330,85]]},

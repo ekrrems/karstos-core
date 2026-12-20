@@ -45,8 +45,16 @@ button:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--blue);outl
 #detail{padding:12px 16px;min-height:92px}
 #detail strong{font-size:20px}
 #right{padding:12px 16px 24px}
+#right .set{margin-bottom:14px}
+.item{display:block;width:100%;text-align:left;border:0;border-left:8px solid var(--c);padding:8px 12px;margin-bottom:8px;background:#f3f4f4}
+.item b{display:block;font-size:17px}
+.item.sel{outline:3px solid var(--blue)}
+.missing{--c:#b3200e}.unbooked{--c:#ff5a1f}.unknown{--c:#0057b8}.unsure,.narrow{--c:#8a9091}.blocked{--c:#b3200e}
+.note{border:2px dashed var(--blue);color:var(--blue);padding:8px 12px;margin:0 0 14px!important}
+.alarm{fill:#b3200e66;stroke:#b3200e;stroke-width:4}.alarm.narrow{fill:#8a909155;stroke:#555a5f}
+#more{color:var(--soft);font-size:14px}
 h2{font-size:20px}
-#right>p{color:var(--soft);margin:2px 0 14px}
+[data-list]>p{color:var(--soft);margin:2px 0 14px}
 table{border-collapse:collapse;width:100%;margin-bottom:18px}
 caption{text-align:left;font-weight:700;padding-bottom:4px}
 th{font-weight:400;text-align:left;color:var(--soft);width:92px;vertical-align:middle;font-size:14px}
@@ -68,15 +76,17 @@ a{color:var(--blue)}
 <main>
   <section id="left">
     <nav><div class="set" id="tabs"><button data-v="map">Map</button><button data-v="3d">3D</button><button data-v="demo">Movement</button></div>
-      <div class="set" id="levels"></div><div class="set" id="kind"><button id="img">Still without people</button><button id="vid">Video, people blurred</button></div></nav>
+      <div class="set" id="levels"></div><div class="set" id="layers"><button data-l="heat">Heat map</button><button data-l="aisle">Aisles</button></div><div class="set" id="kind"><button id="img">Still without people</button><button id="vid">Video, people blurred</button></div></nav>
     <div id="pic"><img alt=""><video muted loop playsinline controls></video><canvas id="gl"></canvas><svg></svg><div id="hint">Drag to turn, scroll to zoom</div></div>
     <div id="detail" role="status"></div>
   </section>
   <section id="right">
-    <h2>Where is it full, where is it empty?</h2>
-    <p>Each box is one storage location. Select one to see it on the map or in the camera.</p>
-    <div id="chart"></div>
-    <a href="occupancy.csv" download>Download as a table (CSV)</a>, <a href="map.ply" download>3D points (PLY)</a>
+    <div class="set" id="lists"><button data-p="chart">Locations</button><button data-p="wms">System check</button><button data-p="aisles">Aisles</button></div>
+    <div data-list="chart"><h2>Where is it full, where is it empty?</h2>
+      <p>Each box is one storage location. Select one to see it on the map or in the camera.</p><div id="chart"></div></div>
+    <div data-list="wms" hidden></div>
+    <div data-list="aisles" hidden></div>
+    <p id="more">Tables: <a href="occupancy.csv" download>all locations</a><span id="dl"></span>. 3D points: <a href="map.ply" download>PLY</a></p>
   </section>
 </main>
 <footer id="foot"></footer>
@@ -87,13 +97,35 @@ const $=s=>document.querySelector(s),NAME={full:'Full',empty:'Empty',check:'Chec
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e};
 const all=RESULT.cameras.flatMap(c=>c.locations.map(l=>({...l,cam:c})));
 const M=RESULT.map,NS='http://www.w3.org/2000/svg',LEVELS=['Floor','Middle','Top'];
-let cam=RESULT.cameras[0],sel=null,view='map',level='Floor',video=false;
+let cam=RESULT.cameras[0],sel=null,view='map',level='Floor',video=false,heat=false,aisle=false,list='chart';
 const svg=(t,at,parent)=>{const e=document.createElementNS(NS,t);for(const k in at)e.setAttribute(k,at[k]);parent?.append(e);return e};
 $('#site').textContent=`${RESULT.site}, ${RESULT.cameras.length} cameras, ${all.length} marked locations`;
 for(const[k,n]of[['full','Full'],['empty','Empty'],['check','Check by hand'],['hidden',"Camera can't see it"]]){const d=el('div');d.append(el('dt','',n),el('dd','',all.filter(l=>l.status===k).length));$('#sum').append(d)}
 for(const c of RESULT.cameras){const b=el('button','',c.name);b.dataset.v=c.number;$('#tabs').append(b)}
 $('#tabs').onclick=e=>{const v=e.target.dataset.v;if(!v)return;if(v==='map'||v==='3d'||v==='demo')view=v;else{view='cam';cam=RESULT.cameras[v-1]}draw()};
 for(const n of LEVELS){const b=el('button','',n==='Floor'?'Floor level':n+' shelf');b.onclick=()=>{level=n;draw()};$('#levels').append(b)}
+$('#layers').onclick=e=>{const l=e.target.dataset.l;if(l==='heat')heat=!heat;if(l==='aisle')aisle=!aisle;if(l)draw()};
+$('#lists').onclick=e=>{const p=e.target.dataset.p;if(!p)return;list=p;if(p==='aisles'){aisle=true;view='map';level='Floor'}draw()};
+const byId=Object.fromEntries(all.map(l=>[l.id,l]));
+const item=(cls,title,text,id)=>{const b=el('button','item '+cls);b.dataset.id=id;b.append(el('b','',title),text);if(byId[id])b.onclick=()=>pick(byId[id].cam,byId[id]);else b.disabled=true;return b};
+(function lists(){
+  const w=$('[data-list=wms]'),W=RESULT.wms;
+  if(!W)w.append(el('h2','','System check'),el('p','','No export of the warehouse management system was given. Add one with --wms file.csv.'));
+  else{
+    const diff=W.rows.filter(r=>['missing','unbooked','unknown'].includes(r.kind)),ok=W.rows.filter(r=>r.kind==='ok').length,un=W.rows.filter(r=>r.kind==='unsure').length;
+    $('#lists [data-p=wms]').textContent=`System check (${diff.length})`;
+    w.append(el('h2','',`${diff.length} differences to the warehouse system`));
+    if(W.demo)w.append(el('p','note','Demo: the system data is made up, with five planted differences. The pallets that are not in the system really stand there.'));
+    const T={missing:'booked, but not there',unbooked:'there, but not booked',unknown:'not in the system'};
+    for(const k of['missing','unbooked','unknown'])for(const r of diff.filter(r=>r.kind===k))w.append(item(k,`${r.id}: ${T[k]}`,r.note,r.id));
+    w.append(el('p','',`${ok} locations agree. ${un} could not be confirmed by a camera.`));
+    $('#dl').append(', ');const a=el('a','','differences');a.href='wms_differences.csv';a.download='';$('#dl').append(a);
+  }
+  const s=$('[data-list=aisles]'),A=RESULT.aisles,bad=A.filter(o=>o.blocked);
+  $('#lists [data-p=aisles]').textContent=`Aisles (${bad.length})`;
+  s.append(el('h2','',bad.length?`${bad.length} aisle${bad.length>1?'s':''} too narrow`:'All aisles are wide enough'),el('p','',`Goods standing in an aisle. An alert means less than ${RESULT.layout.needed_width.toFixed(1)} m is left to pass.`));
+  for(const o of A)s.append(item(o.blocked?'blocked':'narrow',`${o.aisle}: ${o.free.toFixed(1)} of ${o.width.toFixed(1)} m free`,`${o.id} stands in the aisle, for ${o.since}.${o.blocked?' Too narrow.':' Still enough room.'}`,o.id));
+})();
 $('#vid').onclick=()=>{video=true;draw()};$('#img').onclick=()=>{video=false;draw()};
 for(const c of RESULT.cameras){
   const t=el('table');t.append(el('caption','',c.name));
@@ -115,7 +147,9 @@ function draw(){
   const isCam=view==='cam',im=$('#pic img'),v=$('#pic video'),s=$('#pic svg');
   document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===(isCam?String(cam.number):view)));
   [...$('#levels').children].forEach((b,i)=>b.classList.toggle('on',LEVELS[i]===level));
-  $('#levels').hidden=view!=='map';$('#kind').hidden=!isCam;$('#vid').classList.toggle('on',video);$('#img').classList.toggle('on',!video);
+  $('#levels').hidden=$('#layers').hidden=view!=='map';$('#layers [data-l=heat]').classList.toggle('on',heat);$('#layers [data-l=aisle]').classList.toggle('on',aisle);
+  document.querySelectorAll('#lists button').forEach(b=>b.classList.toggle('on',b.dataset.p===list));document.querySelectorAll('[data-list]').forEach(d=>d.hidden=d.dataset.list!==list);
+  $('#kind').hidden=!isCam;$('#vid').classList.toggle('on',video);$('#img').classList.toggle('on',!video);
   const demo=view==='demo',film=demo||(isCam&&video);im.hidden=!isCam||video;v.hidden=!film;$('#pic').classList.toggle('wide',demo);$('#pic').style.background=view==='map'?'#fff':'';$('#gl').hidden=$('#hint').hidden=view!=='3d';s.style.display=view==='3d'||film?'none':'';
   if(film){const f=demo?'demo.mp4':`camera_${cam.number}.mp4`;if(!v.src.endsWith(f))v.src=f;v.play().catch(()=>{})}else v.pause();
   s.replaceChildren();
@@ -128,25 +162,28 @@ function draw(){
       svg('title',{},p).textContent=`${l.id}: ${NAME[l.status]}`;p.onclick=()=>pick(cam,l);
     }
   }else if(view==='map')drawMap(s);
-  document.querySelectorAll('.tile').forEach(b=>b.classList.toggle('sel',b.dataset.id===sel));
+  document.querySelectorAll('.tile,.item').forEach(b=>b.classList.toggle('sel',b.dataset.id===sel));
   detail();
 }
 function drawMap(s){
   // in centimeters, north up
   const X=x=>100*(x-M.x0),Y=y=>100*(M.y1-y),W=X(M.x1),H=Y(M.y0),pts=q=>q.map(a=>X(a[0])+','+Y(a[1])).join(' ');
   s.setAttribute('viewBox',`0 0 ${W} ${H}`);svg('rect',{width:W,height:H,fill:'#fff'},s);svg('image',{href:'floor.jpg',width:W,height:H},s);
+  if(heat)svg('image',{href:'heat.png',width:W,height:H},s);
+  if(aisle)for(const a of RESULT.layout.aisles)svg('rect',{x:X(a.x[0]),y:Y(a.y[1]),width:100*(a.x[1]-a.x[0]),height:100*(a.y[1]-a.y[0]),fill:'#0057b814',stroke:'#0057b8','stroke-dasharray':'12 8','stroke-width':2,'vector-effect':'non-scaling-stroke','pointer-events':'none'},s);
   for(const c of RESULT.cameras){const[x,y]=c.position,R=4,a=c.heading,h=c.half_view;svg('polygon',{class:'cone',points:pts([[x,y],...[-1,-.5,0,.5,1].map(k=>[x+R*Math.cos(a+k*h),y+R*Math.sin(a+k*h)])])},s)}
   for(const l of [...all].sort((a,b)=>(a.id===sel)-(b.id===sel))){
-    if(!l.plan||l.level!==level)continue;
+    if(!l.plan||l.level!==level||l.leads===false||(heat&&l.status==='empty'))continue;
     const p=svg('polygon',{points:pts(l.plan),class:`shape onmap ${l.status}${l.id===sel?' sel':''}`},s);
     svg('title',{},p).textContent=`${l.id}: ${NAME[l.status]}`;p.onclick=()=>pick(l.cam,l);
   }
+  if(aisle&&level==='Floor')for(const o of RESULT.aisles){const[x0,x1,y0,y1]=o.box,p=svg('rect',{x:X(x0),y:Y(y1),width:100*(x1-x0),height:100*(y1-y0),class:'alarm'+(o.blocked?'':' narrow')},s);svg('title',{},p).textContent=`${o.aisle}: ${o.free} m free`;p.onclick=()=>pick(byId[o.id].cam,byId[o.id])}
   for(const c of RESULT.cameras){const g=svg('g',{transform:`translate(${X(c.position[0])} ${Y(c.position[1])}) scale(${W/900})`},s);svg('circle',{r:13,class:'eye'},g);svg('text',{},g).textContent=c.number;g.style.cursor='pointer';g.onclick=()=>{view='cam';cam=c;draw()};svg('title',{},g).textContent='Open '+c.name}
   const bar=svg('g',{transform:`translate(${W-230} ${H-40})`},s);svg('path',{d:'M0 0V14H200V0',fill:'none',stroke:'#15171a','stroke-width':2,'vector-effect':'non-scaling-stroke'},bar);const t=svg('text',{x:100,y:-12,style:`fill:#15171a;font-size:${13*W/900}px`},bar);t.textContent='2 m';
 }
 function detail(){
   const d=$('#detail'),l=all.find(l=>l.id===sel);d.replaceChildren();
-  if(!l){d.append(el('strong','',view==='cam'?cam.name:view==='demo'?'Who moves where':'All cameras together'),el('p','',view==='cam'?`${cam.locations.filter(l=>l.status==='empty').length} empty of ${cam.locations.length} locations. Select a shape or a box for details.`:view==='demo'?'People and the forklift are found in every camera and placed on one floor plan. Numbers are only valid for this video; nobody is identified.':'Built from the four fixed cameras: their known positions plus estimated depth. Select a shape, a box, or a camera.'));return}
+  if(!l){d.append(el('strong','',view==='cam'?cam.name:view==='demo'?'Who moves where':'All cameras together'),el('p','',view==='cam'?`${cam.locations.filter(l=>l.status==='empty').length} empty of ${cam.locations.length} locations. Select a shape or a box for details.`:view==='demo'?'People and the forklift are found in every camera and placed on one floor plan. People are only dots for the moment: nobody is numbered, followed or identified.':heat&&view==='map'?`Heat map: where people and the forklift were during these ${RESULT.traffic.seconds.toFixed(0)} seconds. Stronger color means more time.`:view==='3d'?'Racks are drawn from their measured position. Goods are cut out of the camera pictures and placed on them. Only marked locations are shown, so a gap is not always empty.':'Built from the four fixed cameras. Select a shape, a box, or a camera.'));return}
   d.append(el('strong','',`${l.id}: ${NAME[l.status]}`),el('p','',l.reason+'.'));
   if(l.status!=='hidden')d.append(el('p','',(l.changed?'It looks different at the end of the video than at the start. ':'No change during the video. ')+(l.hidden_share>.01?`Covered by people or vehicles ${Math.round(100*l.hidden_share)}% of the time. `:'')+(l.also.length?`Also seen as ${l.also.join(', ')}.`:'')));
 }
@@ -159,7 +196,7 @@ if(gl){
   gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,'precision mediump float;varying vec3 v;void main(){gl_FragColor=vec4(v,1.);}'));gl.linkProgram(pr);gl.useProgram(pr);
   const P=gl.getAttribLocation(pr,'p'),C=gl.getAttribLocation(pr,'c'),m=gl.getUniformLocation(pr,'m'),S=gl.getUniformLocation(pr,'s'),B=d=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,d,gl.STATIC_DRAW);return b},bp=B(xyz),bc=B(rgb),bl=gl.createBuffer();
   gl.enable(gl.DEPTH_TEST);gl.clearColor(.914,.918,.918,1);
-  const eye={az:-1.2,el:.75,r:12,t:[(M.x0+M.x1)/2,(M.y0+M.y1)/2,.8]},sub=(a,b)=>a.map((v,i)=>v-b[i]),dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],cr=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],nm=a=>{const l=Math.hypot(...a);return a.map(v=>v/l)};
+  const eye={az:-1.2,el:.75,r:12,t:[(M.x0+M.x1)/2,(M.y0+M.y1)/2+.8,1.2]},sub=(a,b)=>a.map((v,i)=>v-b[i]),dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],cr=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],nm=a=>{const l=Math.hypot(...a);return a.map(v=>v/l)};
   const seg=[];for(const c of RESULT.cameras){const[x,y,z]=c.position;for(const k of[-1,1])seg.push([x,y,z],[x+Math.cos(c.heading+k*c.half_view),y+Math.sin(c.heading+k*c.half_view),z-.5]);seg.push([x,y,z],[x,y,0])}
   const lines=(pts,col)=>{gl.bindBuffer(gl.ARRAY_BUFFER,bl);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(pts.flat()),gl.DYNAMIC_DRAW);gl.vertexAttribPointer(P,3,gl.FLOAT,false,0,0);gl.disableVertexAttribArray(C);gl.vertexAttrib3f(C,...col);gl.drawArrays(gl.LINES,0,pts.length)};
   (function frame(){
@@ -171,7 +208,7 @@ if(gl){
     gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.uniformMatrix4fv(m,false,A);gl.uniform1f(S,h*.042);gl.enableVertexAttribArray(P);
     gl.bindBuffer(gl.ARRAY_BUFFER,bp);gl.vertexAttribPointer(P,3,gl.FLOAT,false,0,0);gl.enableVertexAttribArray(C);gl.bindBuffer(gl.ARRAY_BUFFER,bc);gl.vertexAttribPointer(C,3,gl.UNSIGNED_BYTE,true,0,0);gl.drawArrays(gl.POINTS,0,n);
     lines(seg,[0,.34,.72]);
-    const l=all.find(l=>l.id===sel);if(l&&l.plan){const a=l.middle[2],k=[];l.plan.forEach((p,i)=>{const o=l.plan[(i+1)%l.plan.length];k.push([...p,a],[...o,a])});k.push([l.middle[0],l.middle[1],a],[l.middle[0],l.middle[1],3.6]);gl.disable(gl.DEPTH_TEST);lines(k,[1,.35,.12]);gl.enable(gl.DEPTH_TEST)}
+    const l=all.find(l=>l.id===sel);if(l&&l.plan){const k=[],Z=l.box?[l.box[4],l.box[5]]:[0.02];for(const a of Z)l.plan.forEach((p,i)=>{const o=l.plan[(i+1)%l.plan.length];k.push([...p,a],[...o,a])});if(l.box)for(const p of l.plan)k.push([...p,Z[0]],[...p,Z[1]]);gl.disable(gl.DEPTH_TEST);lines(k,[1,.35,.12]);gl.enable(gl.DEPTH_TEST)}
   })();
   let drag=null;cv.onpointerdown=e=>{drag=[e.clientX,e.clientY];cv.setPointerCapture(e.pointerId)};cv.onpointerup=cv.onpointercancel=()=>drag=null;
   cv.onpointermove=e=>{if(!drag)return;eye.az-=(e.clientX-drag[0])*.006;eye.el=Math.max(.05,Math.min(1.55,eye.el+(e.clientY-drag[1])*.006));drag=[e.clientX,e.clientY]};

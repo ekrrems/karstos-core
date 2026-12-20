@@ -10,8 +10,9 @@ bash scripts/run_cctv.sh      # needs ffmpeg; downloads the demo videos and mode
 
 Results in `out/cctv/<site>/`:
 
-- `index.html`: the page with the floor plan, a 3D view, the movement demo and every camera
+- `index.html`: the page with the floor plan, heat map, 3D view, movement demo, every camera, the system check and the aisles
 - `occupancy.csv`: one row per location, with its status and its place in meters
+- `wms_differences.csv`: where the cameras and the warehouse system disagree
 - `demo.mp4`, `demo.gif`: four cameras next to the shared floor plan
 - `map.ply`: the 3D points; blurred videos and people-free stills
 
@@ -24,11 +25,12 @@ Results in `out/cctv/<site>/`:
    - builds a still image without people: the median of each pixel over the times nobody was there,
    - judges each marked location on that image by comparing it with short descriptions such as "a wrapped pallet of boxes" and "an empty concrete floor" (CLIP, `occupancy.py`). Unclear cases become "check",
    - outlines the goods (SAM 2.1) and flags locations that changed during the video.
-4. **`site_map.py`** puts everything on one floor plan. The calibration says where each camera hangs; Depth Anything V2 estimates depth; the visible floor fixes the scale (`depth.py`). Points that another camera can see through are dropped.
-5. **`track.py`** follows people and vehicles on that floor plan, across cameras. Only positions are compared, never looks.
-6. **`demo.py`** renders the demo video and the GIF.
+4. **`site_map.py`** puts everything on one floor plan and into one 3D view. The calibration says where each camera hangs. Racks are drawn from their measured position, and goods are placed on the rack front where the rays through their pixels meet it (`racks.py`), so no depth has to be guessed there. Estimated depth (Depth Anything V2, `depth.py`) is only used close to the floor, where the visible floor fixes the scale.
+5. **`track.py`** finds people and the forklift on that plan. The camera with the closest, clearest view has the most weight. People are only places at one moment: they are not numbered, followed or linked over time. The forklift is followed, its position tells the other cameras what to cut out, and outlines that do not match what moves are rejected. Also makes the heat map.
+6. **`report.py`** compares with the warehouse system and checks the aisles.
+7. **`demo.py`** renders the demo video and the GIF.
 
-`sites/<site>.json` holds the rough outline of each location per camera, drawn by hand once. `blocked` marks what a camera cannot see; `privacy_zones` are always blurred strongly.
+`sites/<site>.json` holds the rough outline of each location per camera, drawn by hand once. `plan` holds racks, aisles and the width a vehicle needs, in meters. `blocked` marks what a camera cannot see; `privacy_zones` are always blurred strongly.
 
 ## Results on Warehouse_026 (4 cameras, 1 minute)
 
@@ -36,16 +38,33 @@ Results in `out/cctv/<site>/`:
 - **Floor areas:** bare floor and goods are clearly separated (20 samples).
 - **Racks:** "full" works on the clearly visible slots. **"Empty" is not proven for racks:** no slot in these videos is completely empty.
 - **Changes:** none found; no goods are put away during this minute.
-- **Floor plan:** floor heights are right to about 3 cm. Goods in racks are rougher, by some tens of centimeters.
-- **Movement:** the same person seen by two cameras is placed 40 cm apart (median). There is no ground truth for who is who. Somebody who is out of sight for a while can come back with a new number, so the highest number is more than the number of people.
+- **Floor plan:** floor heights are right to about 3 cm, rack feet seen by different cameras agree to about 20 cm. Only marked locations are drawn, so a gap in the 3D view is not always empty. Goods behind other goods are missing, and the depth of a pallet is assumed (1 m).
+- **Aisles:** one alert, a pallet that leaves about 1.6 m in the cross aisle. The needed width of 2.0 m is our assumption.
+- **Heat map:** one minute is far too short to say anything about the warehouse. It shows the function.
+- **Forklift:** one at a time. More than one moving vehicle stops with a message.
 
 The limits between full and empty were set on this same site. Expect to check them again for another warehouse.
+
+## Comparing with a warehouse management system
+
+```bash
+WMS=export.csv bash scripts/run_cctv.sh
+```
+
+The file needs the columns `location` and `occupied` (yes or no); `article` and `quantity` are optional. Location names must match those in `sites/<site>.json`. Without a file, `sites/warehouse_026_wms_demo.csv` is used. **That data is made up**, with five planted differences, and the page says so.
+
+| Result | Meaning |
+|---|---|
+| booked, but not there | system: occupied, camera: empty |
+| there, but not booked | system: empty, camera: goods |
+| not in the system | goods in an area the system does not know, such as a pallet in an aisle |
+| not confirmed | the camera cannot tell; never counted as a difference |
 
 ## What it does not do
 
 - It sees *that* goods are there, not *which* goods or how many.
 - It does not identify anybody. Following staff on camera still needs a legal basis, and in Germany usually the works council.
-- No comparison with a warehouse management system yet: that needs a customer's export.
+- The comparison works by location: booked as occupied or not. It cannot tell a wrong article or quantity.
 
 ## Sources
 

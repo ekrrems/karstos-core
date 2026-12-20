@@ -1,0 +1,48 @@
+# MADE-UP DATA for the demo, not from the real warehouse. Five differences are planted:
+# 2-L-F3, 3-R-M1, 4-L-M2 are booked as empty; 3-F-2, 4-F-3 are booked as occupied.
+location,occupied,article,quantity
+1-L-T1,yes,Printer paper,2
+1-L-M1,yes,Server cases,9
+1-L-M2,yes,Cable drums,16
+1-L-M3,yes,Packing film,23
+1-L-F1,yes,Monitor stands,30
+1-L-F2,yes,Toner sets,37
+1-L-F3,yes,Desk lamps,6
+1-R-1,yes,Power supplies,13
+2-L-T1,yes,Spare belts,20
+2-L-M1,yes,Label rolls,27
+2-L-M2,yes,Printer paper,34
+2-L-M3,yes,Server cases,3
+2-L-M4,yes,Cable drums,10
+2-L-M5,yes,Packing film,17
+2-L-F1,yes,Monitor stands,24
+2-L-F2,yes,Toner sets,31
+2-L-F3,no,,
+2-L-F4,yes,Power supplies,7
+2-R-1,yes,Spare belts,14
+3-L-T1,yes,Label rolls,21
+3-L-T2,yes,Printer paper,28
+3-L-M1,yes,Server cases,35
+3-L-M2,yes,Cable drums,4
+3-L-F1,yes,Packing film,11
+3-L-F2,yes,Monitor stands,18
+3-R-T1,yes,Toner sets,25
+3-R-M1,no,,
+3-R-F1,yes,Power supplies,39
+3-R-F2,yes,Spare belts,8
+3-F-2,yes,Label rolls,15
+4-L-T1,yes,Printer paper,22
+4-L-T2,yes,Server cases,29
+4-L-M1,yes,Cable drums,36
+4-L-M2,no,,
+4-L-F1,yes,Monitor stands,12
+4-L-F2,yes,Toner sets,19
+4-R-T1,yes,Desk lamps,26
+4-R-T2,yes,Power supplies,33
+4-R-M1,yes,Spare belts,2
+4-R-M2,yes,Label rolls,9
+4-R-M3,yes,Printer paper,16
+4-R-F1,yes,Server cases,23
+4-R-F2,yes,Cable drums,30
+4-R-F3,yes,Packing film,37
+4-F-3,yes,Monitor stands,6

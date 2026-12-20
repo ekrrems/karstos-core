@@ -1,15 +1,14 @@
-"""Step 3: one floor plan and one 3D view from all cameras, with every location placed on it. Writes the page data."""
+"""Step 3: one floor plan and one 3D view from all cameras, with every location placed on it."""
 import argparse
 import base64
-import csv
 import json
-import shutil
 from pathlib import Path
 
 import cv2
 import numpy as np
 
 from depth import Calibration, metric_depth, relative_depth
+from racks import floor_box, paint, rack_box, separate, steel
 
 PX = 50          # floor plan pixels per meter
 REACH = 11       # m, depth further away is too rough
@@ -51,12 +50,14 @@ def footprint(points):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--site", required=True)
     ap.add_argument("--calibration", required=True)
     ap.add_argument("--models", default="data/models")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     out = Path(a.out)
     result = json.loads((out / "cache" / "result.json").read_text())
+    layout = json.loads(Path(a.site).read_text())["plan"]
     sensors = json.loads(Path(a.calibration).read_text())["sensors"]
 
     cams = []
@@ -116,6 +117,11 @@ def main():
     order = np.argsort(xyz[up][:, 2])
     r, c_ = ((y1 - xyz[up][order, 1]) * PX).astype(int), ((xyz[up][order, 0] - x0) * PX).astype(int)
     ok = (r >= 0) & (c_ >= 0) & (r < H) & (c_ < W)
+    inside = np.zeros(len(r), bool)
+    for k in layout["racks"]:
+        p = xyz[up][order]
+        inside |= (p[:, 0] > k["x"][0]) & (p[:, 0] < k["x"][1]) & (p[:, 1] > k["y"][0]) & (p[:, 1] < k["y"][1])
+    ok &= inside  # anything between the racks is an error of the depth estimate
     above = np.full((H, W, 3), 255, np.uint8)
     above[r[ok], c_[ok]] = rgb[up][order][ok][:, ::-1]
     above = cv2.erode(above, np.ones((3, 3), np.uint8)).reshape(-1, 3)
@@ -149,6 +155,41 @@ def main():
                      and np.hypot(l["middle"][0] - o["middle"][0], l["middle"][1] - o["middle"][1]) < SAME]
 
     result["map"] = {"x0": float(x0), "y0": float(y0), "x1": float(x0 + W / PX), "y1": float(y0 + H / PX)}
+    result["layout"] = layout
+
+    # goods as clean boxes: racks from the known fronts, floor goods from the closest camera that sees them
+    boxes = []
+    for c in cams:
+        for l, m in zip(c["info"]["locations"], c["goods"]):
+            l["box"] = None
+            if not l["middle"] or l["status"] == "empty":
+                continue
+            if l["kind"] == "rack":
+                l["box"] = rack_box(layout, l, m, c["cal"])
+            else:
+                ok = cv2.erode(m.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
+                l["box"] = floor_box(c["points"][ok])
+            if l["box"]:
+                boxes.append({"box": l["box"], "l": l, "c": c, "m": m})
+    separate([b for b in boxes if b["l"]["kind"] == "rack"])
+    distance = {b["l"]["id"]: np.linalg.norm(np.array(b["l"]["middle"]) - b["c"]["cal"].center) for b in boxes}
+    xyz, rgb = steel(layout)
+    parts = [(xyz, rgb)]
+    for b in boxes:
+        l = b["l"]
+        l["box"] = [round(v, 2) for v in l["box"]]
+        x_0, x_1, y_0, y_1, z_0, z_1 = l["box"]
+        l["plan"] = [[x_0, y_0], [x_1, y_0], [x_1, y_1], [x_0, y_1]]
+        l["middle"] = [round((x_0 + x_1) / 2, 2), round((y_0 + y_1) / 2, 2), round((z_0 + z_1) / 2, 2)]
+        l["leads"] = all(distance[l["id"]] <= distance.get(o, 1e9) for o in l["also"])
+        if l["leads"]:
+            parts.append(paint(l["box"], b["c"]["cal"], b["img"] if "img" in b else b["c"]["img"], b["m"]))
+    # the floor, straight from the cameras
+    r, c_ = np.where(np.isfinite(best.reshape(H, W)))
+    keep = (r % 2 == 0) & (c_ % 2 == 0)
+    r, c_ = r[keep], c_[keep]
+    parts.append((np.stack([x0 + (c_ + 0.5) / PX, y1 - (r + 0.5) / PX, np.zeros(len(r))], 1), plan.reshape(H, W, 3)[r, c_][:, ::-1].astype(float)))
+    xyz, rgb = np.concatenate([p for p, _ in parts]), np.concatenate([c for _, c in parts])
     q = np.round(xyz * 500).astype(np.int16)  # 2 mm steps
     cloud = base64.b64encode(q.tobytes() + rgb.round().astype(np.uint8).tobytes()).decode()
     (out / "cloud.js").write_text(f'const CLOUD = {{n: {len(q)}, unit: 0.002, data: "{cloud}"}};\n')
@@ -156,16 +197,7 @@ def main():
         f.write(f"ply\nformat ascii 1.0\nelement vertex {len(q)}\nproperty float x\nproperty float y\nproperty float z\n"
                 "property uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n")
         np.savetxt(f, np.c_[xyz, rgb.round()], fmt="%.3f %.3f %.3f %d %d %d")
-    (out / "result.js").write_text("const RESULT = " + json.dumps(result) + ";\n")
-    with open(out / "occupancy.csv", "w", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(["location", "camera", "area", "level", "status", "changed_during_video", "hidden_share", "x_m", "y_m",
-                    "height_m", "also_seen_as", "reason"])
-        for c in cams:
-            for l in c["info"]["locations"]:
-                w.writerow([l["id"], c["info"]["name"], l["area"], l["level"], l["status"], l["changed"], l["hidden_share"],
-                            *(l["middle"] or ["", "", ""]), " ".join(l["also"]), l["reason"]])
-    shutil.copy(Path(__file__).parent / "page" / "index.html", out / "index.html")
+    (out / "cache" / "result_map.json").write_text(json.dumps(result))
     print(f"{len(q)} 3D points, plan {W / PX:.0f} x {H / PX:.0f} m, same goods seen twice: "
           f"{sorted({tuple(sorted([l['id'], *l['also']])) for l in every if l['also']}) or 'none'}")
 

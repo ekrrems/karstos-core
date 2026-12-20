@@ -47,9 +47,14 @@ $VENV/bin/python cctv/silhouettes.py --site cctv/sites/$SITE.json --videos $DATA
 echo "blurring and checking locations"
 $VENV/bin/python cctv/process.py --site cctv/sites/$SITE.json --videos $DATA/videos --out $OUT
 echo "building the floor plan and 3D view"
-$VENV/bin/python cctv/site_map.py --calibration $DATA/calibration.json --out $OUT
-echo "following people and vehicles, rendering the demo"
+$VENV/bin/python cctv/site_map.py --site cctv/sites/$SITE.json --calibration $DATA/calibration.json --out $OUT
+echo "finding people and the forklift on the floor plan"
 $VENV/bin/python cctv/track.py --site cctv/sites/$SITE.json --videos $DATA/videos --calibration $DATA/calibration.json --out $OUT
-$VENV/bin/python cctv/demo.py --calibration $DATA/calibration.json --out $OUT
+echo "comparing with the warehouse system, checking the aisles"
+# WMS=your_export.csv bash scripts/run_cctv.sh uses your own data (columns: location, occupied, article, quantity)
+if [[ -n "${WMS:-}" ]]; then $VENV/bin/python cctv/report.py --wms "$WMS" --out $OUT
+else $VENV/bin/python cctv/report.py --wms cctv/sites/${SITE}_wms_demo.csv --wms-demo --out $OUT; fi
+echo "rendering the demo"
+$VENV/bin/python cctv/demo.py --out $OUT
 echo "result: $PWD/$OUT/index.html"
 if command -v open >/dev/null && [[ -z "${NO_OPEN:-}" ]]; then open $OUT/index.html; fi

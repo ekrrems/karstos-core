@@ -1,4 +1,4 @@
-"""Step 5: a demo video and GIF. Four blurred cameras with everybody marked, next to the shared floor plan."""
+"""Step 6: a demo video and GIF. Four blurred cameras next to the shared floor plan. People are neither named nor followed."""
 import argparse
 import json
 import subprocess
@@ -7,15 +7,14 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from depth import Calibration
-from track import locate, on_plane
 
 FPS = 10
 W, H, HEAD, FOOT = 1920, 880, 72, 66
 TILE = (656, 369)
 PLAN = (600, 742)
 INK, PAPER, ORANGE = (26, 23, 21), (236, 238, 236), (31, 90, 255)  # BGR, the logo's colors
-PEOPLE = [(184, 87, 0), (120, 160, 0), (170, 60, 150), (40, 150, 220), (150, 120, 60), (90, 60, 210), (60, 120, 60), (200, 150, 0)]
+PERSON = (184, 87, 0)
+ALARM = (14, 32, 179)
 FONT = cv2.FontFace("sans")
 
 
@@ -46,24 +45,14 @@ def logo(img, x, y, size):
 
 
 class Scene:
-    def __init__(self, out, calibration):
+    def __init__(self, out):
         self.out = out
         self.result = json.loads((out / "result.js").read_text()[len("const RESULT = "):].rstrip().rstrip(";"))
-        self.cals = [Calibration(s) for s in json.loads(Path(calibration).read_text())["sensors"]]
         t = json.loads((out / "tracks.json").read_text())
-        self.rate, self.tracks = t["looks_per_second"], t["tracks"]
-        people = 0
-        for k in self.tracks:
-            k["path"] = np.array(k["path"])
-            k["boxes"] = {int(a): b for a, b in k["boxes"].items()}
-            if k["kind"] == "person":
-                k["color"], k["name"], k["number"] = PEOPLE[people % len(PEOPLE)], f"Person {people + 1}", str(people + 1)
-                people += 1
-            else:
-                k["color"], k["name"] = ORANGE, "Forklift"
+        self.rate, self.people, self.cars = t["looks_per_second"], t["people"], t["vehicles"]
         load = lambda p: {int(i): z[i] for z in [np.load(p)] for i in z.files}
         self.shapes = [load(p) for p in sorted((out / "cache").glob("silhouettes_*.npz"))]
-        self.cars = [load(p) for p in sorted((out / "cache").glob("vehicles_*.npz"))]
+        self.car_shapes = [load(p) for p in sorted((out / "cache").glob("vehicles_*.npz"))]
         self.step = 6  # video frames per look (30 fps, 5 looks per second)
         self.plan = self.draw_plan()
 
@@ -89,95 +78,84 @@ class Scene:
         soft = img.copy()
         for c in self.result["cameras"]:
             for l in c["locations"]:
-                if l["plan"] and l["level"] == "Floor" and l["status"] != "empty":
+                if l["plan"] and l["level"] == "Floor" and l["status"] != "empty" and l.get("leads", True):
                     cv2.fillPoly(soft, [np.array([self.xy(p) for p in l["plan"]])], INK, cv2.LINE_AA)
         img = cv2.addWeighted(soft, 0.45, img, 0.55, 0)
+        for o in self.result["aisles"]:
+            if o["blocked"]:
+                (x0, y0), (x1, y1) = self.xy((o["box"][0], o["box"][3])), self.xy((o["box"][1], o["box"][2]))
+                cv2.rectangle(img, (x0, y0), (x1, y1), ALARM, 3, cv2.LINE_AA)
+                tag(img, f"Aisle: {o['free']:.1f} m left", (x0 + x1) / 2, y1 + 26, ALARM)
         for c in self.result["cameras"]:
             p = self.xy(c["position"])
             cv2.circle(img, p, 13, INK, -1, cv2.LINE_AA)
             text(img, str(c["number"]), p, 15, (255, 255, 255), 700, True)
         return img
 
-    def where(self, k, t):
-        """Position on the floor at look t (may lie between two looks)."""
+    def car_at(self, k, t):
         i = t - k["start"]
         if not 0 <= i <= len(k["path"]) - 1:
             return None
-        a = int(i)
-        b = min(a + 1, len(k["path"]) - 1)
-        return k["path"][a] * (1 - (i - a)) + k["path"][b] * (i - a)
+        a, b = int(i), min(int(i) + 1, len(k["path"]) - 1)
+        return np.array(k["path"][a]) * (1 - (i - a)) + np.array(k["path"][b]) * (i - a)
 
     def map_panel(self, t):
         img = self.plan.copy()
-        now = [(k, self.where(k, t)) for k in self.tracks]
-        for k, p in now:
-            trail = [self.where(k, u) for u in np.arange(t - 6 * self.rate, t + 0.01, 0.5)]
+        cars = [(k, self.car_at(k, t)) for k in self.cars]
+        for k, p in cars:
+            trail = [self.car_at(k, u) for u in np.arange(t - 6 * self.rate, t + 0.01, 0.5)]
             for n, (a, b) in enumerate(zip(trail, trail[1:])):
                 if a is not None and b is not None and p is not None:
                     f = n / len(trail)
-                    cv2.line(img, self.xy(a), self.xy(b), tuple(int(255 * (1 - f) + c * f) for c in k["color"]), 4, cv2.LINE_AA)
-        for k, p in now:
-            if p is None:
-                continue
-            q = self.xy(p)
-            r = 13 if k["kind"] == "person" else 17
-            cv2.circle(img, q, r + 3, (255, 255, 255), -1, cv2.LINE_AA)
-            cv2.circle(img, q, r, k["color"], -1, cv2.LINE_AA)
-            if k["kind"] == "person":
-                text(img, k["number"], q, 16, (255, 255, 255), 700, True)
-            else:
-                tag(img, k["name"], q[0], q[1] - r - 3, k["color"])
-        return img, [k for k, p in now if p is not None]
+                    cv2.line(img, self.xy(a), self.xy(b), tuple(int(255 * (1 - f) + c * f) for c in ORANGE), 4, cv2.LINE_AA)
+        look = min(int(t), len(self.people) - 1)
+        here, after = self.people[look], self.people[min(look + 1, len(self.people) - 1)]
+        for p in here:
+            near = [q for q in after if np.hypot(q[0] - p[0], q[1] - p[1]) < 0.6]
+            q = self.xy(np.average([p, near[0]], 0, [1 - (t - look), t - look]) if near else p)
+            cv2.circle(img, q, 12, (255, 255, 255), -1, cv2.LINE_AA)
+            cv2.circle(img, q, 9, PERSON, -1, cv2.LINE_AA)
+        for k, p in cars:
+            if p is not None:
+                q = self.xy(p)
+                cv2.circle(img, q, 20, (255, 255, 255), -1, cv2.LINE_AA)
+                cv2.circle(img, q, 17, ORANGE, -1, cv2.LINE_AA)
+                tag(img, "Forklift", q[0], q[1] - 20, ORANGE)
+        return img, len(here), sum(p is not None for _, p in cars)
 
     # ---------- cameras ----------
-    def box_at(self, k, cam, t):
-        """Box in one camera at look t, blended between the looks around it."""
-        key = str(cam)
-        a, b = int(np.floor(t)), int(np.floor(t)) + 1
-        p, q = (k["boxes"].get(i, {}).get(key) for i in (a, b))
-        if p and q and t > a:
-            return np.array(p) * (b - t) + np.array(q) * (t - a), a, np.array(p)
-        return (np.array(p, float), a, np.array(p)) if p else (None, None, None)
+    def shape(self, store, t, w, h):
+        """Shape at look t, or both neighbors together in between."""
+        a = int(np.floor(t))
+        found = [store[i] > 0 for i in ({a, a + 1} if t > a else {a}) if i in store]
+        if not found:
+            return None
+        return cv2.resize(np.any(found, 0).astype(np.uint8) * 255, (w, h), interpolation=cv2.INTER_LINEAR) > 127
 
     def camera_panel(self, n, frame, t):
         cam = self.result["cameras"][n]
         h, w = frame.shape[:2]
-        z = w / cam["width"]
-        tint, marks = frame.copy(), []
-        for k in self.tracks:
-            box, look, at_look = self.box_at(k, cam["number"], t)
-            if box is None:
-                continue
-            x0, y0, x1, y1 = (box * z).astype(int)
-            x0, y0 = max(0, x0 - 4), max(0, y0 - 4)
-            color = k["color"]
-            s = (self.shapes if k["kind"] == "person" else self.cars)[n].get(look * self.step)
-            if s is None:
-                continue
-            move = ((box[:2] + box[2:]) - (at_look[:2] + at_look[2:])) / 2 * z
-            s = cv2.resize((s > 0).astype(np.uint8), (w, h), interpolation=cv2.INTER_LINEAR)
-            area = cv2.warpAffine(s, np.float32([[1, 0, move[0]], [0, 1, move[1]]]), (w, h))
-            inside = np.zeros_like(area)
-            inside[y0:y1 + 4, x0:x1 + 4] = area[y0:y1 + 4, x0:x1 + 4]
-            if inside.sum() < 30:
-                continue
-            tint[inside > 0] = color
-            edges, _ = cv2.findContours(inside, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
-            marks.append((edges, color, k, (x0 + x1) // 2, y0, box))
-        frame = cv2.addWeighted(tint, 0.38, frame, 0.62, 0)
-        cal = self.cals[n]
-        for edges, color, k, x, y, box in marks:
-            foot = locate(cal, box.tolist(), cam["height"])
-            if k["kind"] == "person" and foot is not None:  # ring on the floor
-                ring = np.array([[foot[0] + 0.4 * np.cos(a), foot[1] + 0.4 * np.sin(a), 0] for a in np.linspace(0, 2 * np.pi, 40)])
-                u, v, d = cal.project(ring)
-                if np.isfinite(d).all():
-                    cv2.polylines(frame, [np.stack([u * z, v * z], 1).astype(np.int32)], True, color, 2, cv2.LINE_AA)
-            cv2.drawContours(frame, edges, -1, (255, 255, 255), 2, cv2.LINE_AA)
-        out = cv2.resize(frame, TILE, interpolation=cv2.INTER_AREA)
-        f = TILE[0] / w
-        for _, color, k, x, y, _ in marks:
-            tag(out, k["name"], x * f, y * f - 3, color)
+        people = self.shape({i // self.step: s for i, s in self.shapes[n].items()}, t, w, h)
+        car = self.shape(self.car_shapes[n], t, w, h)
+        tint, mark = frame.copy(), None
+        if people is not None:
+            tint[people] = PERSON
+        if car is not None:
+            if people is not None:
+                car &= ~people
+            tint[car] = ORANGE
+        out = cv2.addWeighted(tint, 0.3, frame, 0.7, 0)
+        for s, thick in ((people, 2), (car, 2)):
+            if s is not None:
+                edges, _ = cv2.findContours(s.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+                edges = [e for e in edges if cv2.contourArea(e) > 60]
+                cv2.drawContours(out, edges, -1, (255, 255, 255), thick, cv2.LINE_AA)
+                if s is car and edges:
+                    x, y, bw, _ = cv2.boundingRect(max(edges, key=cv2.contourArea))
+                    mark = (x + bw / 2, y)
+        out = cv2.resize(out, TILE, interpolation=cv2.INTER_AREA)
+        if mark:
+            tag(out, "Forklift", mark[0] * TILE[0] / w, mark[1] * TILE[0] / w - 3, ORANGE)
         cv2.rectangle(out, (0, 0), (92, 26), INK, -1)
         text(out, cam["name"], (9, 19), 16, PAPER, 700)
         return out
@@ -185,12 +163,11 @@ class Scene:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--calibration", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--gif", nargs=2, type=float, default=[30, 44], metavar=("FROM", "TO"), help="seconds")
     a = ap.parse_args()
     out = Path(a.out)
-    s = Scene(out, a.calibration)
+    s = Scene(out)
     caps = [cv2.VideoCapture(str(out / f"camera_{c['number']}.mp4")) for c in s.result["cameras"]]
     target = out / "demo.mp4"
     enc = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS),
@@ -207,19 +184,17 @@ def main():
         for i, (_, f) in enumerate(frames):
             x, y = (i % 2) * (TILE[0] + 4), HEAD + (i // 2) * (TILE[1] + 4)
             img[y:y + TILE[1], x:x + TILE[0]] = s.camera_panel(i, f, t)
-        panel, here = s.map_panel(t)
+        panel, people, cars = s.map_panel(t)
         x = 2 * TILE[0] + 8
         img[HEAD:HEAD + PLAN[1], x:x + PLAN[0]] = panel
         logo(img, 4, 4, 64)
         text(img, "Karstos Robotics", (82, 46), 30, PAPER, 700)
-        people = sum(k["kind"] == "person" for k in here)
-        cars = len(here) - people
-        counts = f"{people} {'person' if people == 1 else 'people'}    {cars} forklift{'' if cars == 1 else 's'}"
+        counts = f"{people} {'person' if people == 1 else 'people'} in view" + ("    Forklift moving" if cars else "")
         text(img, counts, (560, 46), 26, PAPER, 600)
-        text(img, f"{status.count('full')} locations full    {status.count('empty')} empty", (960, 46), 26, PAPER, 600)
+        text(img, f"{status.count('full')} locations full    {status.count('empty')} empty", (1080, 46), 26, PAPER, 600)
         text(img, f"{n / FPS:04.1f} s", (W - 110, 46), 26, PAPER, 600)
         y = H - 24
-        text(img, "One floor plan from four fixed cameras. People are blurred and only numbered.", (16, y), 18, PAPER)
+        text(img, "One floor plan from four fixed cameras. People are blurred, not numbered and not followed.", (16, y), 18, PAPER)
         credit = "Video: NVIDIA PhysicalAI-SmartSpaces, CC BY 4.0, modified"
         (_, _, w, _) = cv2.getTextSize((0, 0), credit, (0, 0), FONT, 16, 500)
         text(img, credit, (W - w - 16, y), 16, PAPER)

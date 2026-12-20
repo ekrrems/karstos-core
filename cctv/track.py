@@ -1,7 +1,8 @@
-"""Step 4: follow people and vehicles across all cameras on the shared floor plan.
+"""Step 4: where are people and vehicles on the shared floor plan?
 
-Tracks are numbers for this video only. Nothing about a person's look is stored or compared: positions on the floor
-are the only link between cameras and between moments."""
+People are not followed: the result is only a list of places at each moment, without any link from one moment to the
+next. Vehicles are followed, and the camera with the clearest view leads: it has the most say about the position, and
+the position then tells the other cameras what to cut out."""
 import argparse
 import json
 from concurrent.futures import ProcessPoolExecutor
@@ -22,6 +23,7 @@ PATIENCE = 8          # looks a path inside one camera may be interrupted
 GAP = 50              # looks between two parts of the same track (hidden behind goods, between cameras)
 WALK = 0.3            # m per look while out of sight
 MIN_LOOKS = 20        # 4 s, shorter tracks are noise
+TRUCK = (2.6, 1.3, 2.4)  # m, length, width and height of the space a forklift takes
 REACH = 13            # m from the camera
 
 
@@ -50,6 +52,18 @@ def height_at(cal, u, v, floor):
     d = np.array([(u - cal.K[0, 2]) / cal.K[0, 0], (v - cal.K[1, 2]) / cal.K[1, 1], 1.0]) @ cal.R
     s = np.hypot(*(floor - cal.center[:2])) / np.hypot(*d[:2])
     return cal.center[2] + s * d[2]
+
+
+def spread(cal, box, h, head=False):
+    """Expected error of a position in meters if the box is 5 px off. Grows with the square of the distance, so the
+    camera with the close, clear view gets nearly all the weight."""
+    p = locate(cal, box, h)
+    if p is None:
+        return np.inf
+    above = cal.center[2] - (PERSON_HEIGHT if head else 0)
+    d2 = np.hypot(*(p - cal.center[:2])) ** 2 + above ** 2
+    cut = box[0] < 8 or box[2] > 1912 or box[1] < 8 or box[3] > h - 8
+    return 5 * d2 / (max(above, 0.3) * cal.K[1, 1]) * (2 if cut else 1)
 
 
 def locate(cal, box, h):
@@ -95,7 +109,6 @@ def observe(job):
     cal, c = Calibration(sensor), Camera(cam, video, cache / f"people_{cam['id']}.json", cache / f"silhouettes_{cam['id']}.npz")
     clean = cv2.GaussianBlur(cv2.imread(str(still)), (0, 0), 2)
     zone, looks, judge, seg = None, [], OccupancyJudge(models, 2, VEHICLE_WORDS), Segmenter(models, 2)
-    shapes = {}
     for i, f in c.read(c.step):
         h, w = f.shape[:2]
         zone = c.zones(np.zeros((h, w), np.uint8)) if zone is None else zone
@@ -115,7 +128,6 @@ def observe(job):
             exact = vehicles(alone, cal, h, w)
             if exact:
                 cars.append(max(exact, key=lambda e: (e[0][2] - e[0][0]) * (e[0][3] - e[0][1])))
-                shapes[str(i)] = np.maximum(shapes.get(str(i), 0), alone[::2, ::2])
         found = []
         for b in single_boxes(c.boxes.get(i, [])):
             mid = ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
@@ -124,8 +136,35 @@ def observe(job):
             found.append({"kind": "person", "box": [round(v) for v in b[:4]], "at": None})
         found += [{"kind": "vehicle", "box": v, "at": [float(t) for t in p]} for v, p in cars]
         looks.append(found)
-    np.savez_compressed(cache / f"vehicles_{number}.npz", **shapes)
     return looks
+
+
+def people_now(looks, weights, n):
+    """Places with a person at every look, each from all cameras that see them, weighted by how clear their view is."""
+    out = []
+    for t in range(n):
+        seen = sorted(((weights[c][t][i], c, np.array(o["at"])) for c in range(len(looks)) for i, o in enumerate(looks[c][t])
+                       if o["kind"] == "person" and np.isfinite(weights[c][t][i])), key=lambda v: v[0])
+        places = []
+        for err, c, p in seen:  # clearest first
+            near = [q for q in places if c not in q["cams"] and np.hypot(*(q["p"] / q["w"] - p)) < TOGETHER]
+            if near:
+                q = min(near, key=lambda q: np.hypot(*(q["p"] / q["w"] - p)))
+                q["p"], q["w"] = q["p"] + p / err ** 2, q["w"] + 1 / err ** 2
+                q["cams"].add(c)
+            else:
+                places.append({"p": p / err ** 2, "w": 1 / err ** 2, "cams": {c}})
+        out.append([q["p"] / q["w"] for q in places])
+    # a place must be confirmed shortly before or after; the average of these also calms the jitter
+    calm = []
+    for t, places in enumerate(out):
+        good = []
+        for p in places:
+            near = [q for u in range(max(0, t - 2), min(n, t + 3)) for q in out[u] if np.hypot(*(q - p)) < 0.7]
+            if len(near) >= 3:
+                good.append(np.mean(near, 0))
+        calm.append([np.round(g, 2).tolist() for g in good])
+    return calm
 
 
 def paths_in_camera(looks, cam):
@@ -150,9 +189,10 @@ def paths_in_camera(looks, cam):
                 used_a.add(a)
                 used_b.add(b)
                 open_[a]["at"][t], open_[a]["box"][t] = np.array(found[b]["at"]), found[b]["box"]
+                open_[a]["err"][t] = found[b]["err"]
         for b, o in enumerate(found):
             if b not in used_b:
-                open_.append({"cam": cam, "kind": o["kind"], "at": {t: np.array(o["at"])}, "box": {t: o["box"]}})
+                open_.append({"cam": cam, "kind": o["kind"], "at": {t: np.array(o["at"])}, "box": {t: o["box"]}, "err": {t: o["err"]}})
                 done.append(open_[-1])
         open_ = [k for k in open_ if t - max(k["at"]) <= PATIENCE]
     for k in done:  # single positions jump, the middle of five neighbors does not
@@ -163,12 +203,12 @@ def paths_in_camera(looks, cam):
 
 
 def middle(group):
-    """Mean position of a group of paths at every look."""
+    """Position of a group of paths at every look. The clearest camera counts most."""
     at = {}
     for k in group:
         for t, p in k["at"].items():
-            at.setdefault(t, []).append(p)
-    return {t: np.mean(p, 0) for t, p in at.items()}
+            at.setdefault(t, []).append((p, 1 / k["err"][t] ** 2))
+    return {t: np.average([p for p, _ in v], 0, [w for _, w in v]) for t, v in at.items()}
 
 
 def clash(a, b):
@@ -177,7 +217,8 @@ def clash(a, b):
 
 
 def follow(looks):
-    groups = [[k] for cam, per_cam in enumerate(looks) for k in paths_in_camera(per_cam, cam)]
+    cars_only = [[[o for o in found if o["kind"] == "vehicle"] for found in per_cam] for per_cam in looks]
+    groups = [[k] for cam, per_cam in enumerate(cars_only) for k in paths_in_camera(per_cam, cam)]
 
     def join(cost):
         """Joins the best pair again and again until nothing fits any more."""
@@ -225,14 +266,7 @@ def follow(looks):
         tracks.append({"kind": g[0]["kind"], "looks": {
             t: {"at": at[t], "seen": {k["cam"]: k["box"][t] for k in g if t in k["box"]},
                 "each": [k["at"][t] for k in g if t in k["at"]]} for t in at}})
-    cars = [k["looks"] for k in tracks if k["kind"] == "vehicle"]
-
-    def drives(k):
-        """Moves together with a vehicle: the driver, already counted with it."""
-        near = [np.hypot(*(v["at"] - c[t]["at"])) for c in cars for t, v in k["looks"].items() if t in c]
-        return len(near) > 0.5 * len(k["looks"]) and np.median(near) < 1.6
-
-    return [k for k in tracks if k["kind"] == "vehicle" or not drives(k)], max(map(len, looks))
+    return tracks, max(map(len, looks))
 
 
 def smooth(track):
@@ -245,6 +279,106 @@ def smooth(track):
     pad = np.vstack([np.repeat(p[:1], r, 0), p, np.repeat(p[-1:], r, 0)])
     w = np.exp(-0.5 * (np.arange(-r, r + 1) / 2.0) ** 2)
     return t[0], np.stack([np.convolve(pad[:, k], w / w.sum(), "valid") for k in (0, 1)], 1)
+
+
+def overlap(a, b):
+    both = max(0, min(a[2], b[2]) - max(a[0], b[0])) * max(0, min(a[3], b[3]) - max(a[1], b[1]))
+    return both / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - both + 1e-9)
+
+
+def cut_out(job):
+    """The vehicle's shape in one camera, at the place the clearest cameras agreed on."""
+    cam, video, cache, sensor, still, models, number, path, start = job
+    cv2.setNumThreads(2)
+    cal, c = Calibration(sensor), Camera(cam, video, cache / f"people_{cam['id']}.json", cache / f"silhouettes_{cam['id']}.npz")
+    clean, seg = cv2.GaussianBlur(cv2.imread(str(still)), (0, 0), 2), Segmenter(models, 2)
+    shapes, boxes, how, before = {}, {}, {"model": 0, "kept": 0, "moving": 0, "none": 0}, None
+    cap, i = cv2.VideoCapture(str(video)), 0
+    while cap.grab():
+        t = i // c.step - start
+        i += 1
+        if (i - 1) % c.step or not 0 <= t < len(path):
+            continue
+        x, y = path[t]
+        go = np.subtract(path[min(t + 4, len(path) - 1)], path[max(0, t - 4)])
+        a = np.arctan2(go[1], go[0]) if np.hypot(*go) > 0.2 else 0.0
+        L, W, H = TRUCK
+        corner = np.array([[x + l * L / 2 * np.cos(a) - w * W / 2 * np.sin(a), y + l * L / 2 * np.sin(a) + w * W / 2 * np.cos(a), z]
+                           for l in (-1, 1) for w in (-1, 1) for z in (0, H)])
+        u, v, z = cal.project(corner)
+        ok = np.isfinite(z) & (z > 0.3)
+        if ok.sum() < 4 or z[ok].max() > REACH + 2:
+            before = None
+            continue
+        u, v = u[ok], v[ok]
+        img = cap.retrieve()[1]
+        h, w = img.shape[:2]
+        mx, my = 0.2 * np.ptp(u), 0.15 * np.ptp(v)
+        x0, y0, x1, y1 = (int(q) for q in (max(0, u.min() - mx), max(0, v.min() - my), min(w, u.max() + mx), min(h, v.max() + my)))
+        if x1 - x0 < 25 or y1 - y0 < 40:
+            before = None
+            continue
+        # The expected place only says which moving thing is meant. How big it is and where it ends is up to this
+        # camera: close to the forklift it knows better than the shared position.
+        n, label, stats, _ = cv2.connectedComponentsWithStats(cv2.morphologyEx(moving(img, clean), cv2.MORPH_OPEN, np.ones((15, 15), np.uint8)))
+        inside = np.bincount(label[y0:y1, x0:x1].ravel(), minlength=n)
+        inside[0] = 0
+        which = int(inside.argmax())
+        m = (label == which).astype(np.uint8) if inside[which] else np.zeros((h, w), np.uint8)
+        if inside[which] < 0.12 * (x1 - x0) * (y1 - y0) or stats[which, cv2.CC_STAT_HEIGHT] < 0.4 * (y1 - y0):  # hidden, or not in view
+            before = None
+            how["none"] += 1
+            continue
+        ys, xs = np.where(m > 0)
+        tight = [int(np.percentile(xs, 1)), int(np.percentile(ys, 1)), int(np.percentile(xs, 99)), int(np.percentile(ys, 99))]
+        core = np.unravel_index(cv2.distanceTransform(m, cv2.DIST_L2, 5).argmax(), m.shape)
+        seg.look(img)
+        best, best_fit = None, 0
+        for _, options in seg.options([tight], [core[::-1]]):
+            for o in options:  # of the three suggestions take the one that matches what moves, not the model's favorite
+                both = (o & (m > 0)).sum()
+                fit = 2 * both / (o.sum() + (m > 0).sum())
+                if fit > best_fit:
+                    best, best_fit = o, fit
+        if best_fit > 0.6:
+            shape = best.astype(np.uint8)
+            how["model"] += 1
+        elif before is not None and overlap(before[1], tight) > 0.6:  # broken outline: move the last good one along
+            last, last_box = before
+            move = [(tight[0] + tight[2] - last_box[0] - last_box[2]) / 2, (tight[1] + tight[3] - last_box[1] - last_box[3]) / 2]
+            shape = cv2.warpAffine(last, np.float32([[1, 0, move[0]], [0, 1, move[1]]]), (w, h))
+            how["kept"] += 1
+        else:  # nothing better than the moving area itself
+            shape = m
+            how["moving"] += 1
+        shape = cv2.morphologyEx(cv2.morphologyEx(shape, cv2.MORPH_CLOSE, np.ones((21, 21), np.uint8)), cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))
+        edges, _ = cv2.findContours(shape, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+        if not edges:
+            continue
+        shape[:] = 0
+        cv2.drawContours(shape, [max(edges, key=cv2.contourArea)], -1, 1, -1)  # one piece, no holes
+        if best_fit > 0.6:
+            before = (shape.copy(), tight)
+        bx, by, bw, bh = cv2.boundingRect(shape)
+        shapes[str(t + start)], boxes[str(t + start)] = shape[::2, ::2], [bx, by, bx + bw, by + bh]
+    np.savez_compressed(cache / f"vehicles_{number}.npz", **shapes)
+    return boxes, how
+
+
+def heat(people, cars, out, plan):
+    """Where was something going on? Seconds per square meter, people and vehicles together."""
+    px = 50
+    W, H = round((plan["x1"] - plan["x0"]) * px), round((plan["y1"] - plan["y0"]) * px)
+    h = np.zeros((H, W), np.float32)
+    for x, y in people + cars:
+        c, r = int((x - plan["x0"]) * px), int((plan["y1"] - y) * px)
+        if 0 <= c < W and 0 <= r < H:
+            h[r, c] += 1
+    h = cv2.GaussianBlur(h, (0, 0), 0.3 * px)
+    v = np.sqrt(h / h.max())  # so quiet places still show
+    low, high = np.array([184, 200, 255]), np.array([0, 60, 255])  # BGR, light to strong orange
+    img = np.dstack([low + (high - low) * v[..., None], 215 * np.clip(v * 1.6 - 0.12, 0, 1)]).astype(np.uint8)
+    cv2.imwrite(str(out), img)
 
 
 def main():
@@ -264,33 +398,42 @@ def main():
         with ProcessPoolExecutor(4) as pool:
             seen.write_text(json.dumps(list(pool.map(observe, jobs))))
     looks = json.loads(seen.read_text())
+    weights = []
     for per_cam, sensor in zip(looks, sensors):
         cal = Calibration(sensor)
         for t, found in enumerate(per_cam):
             for o in found:
                 if o["kind"] == "person":
                     o["at"] = locate(cal, o["box"], 1080)
+                d2 = np.hypot(*(np.array(o["at"]) - cal.center[:2])) ** 2 + cal.center[2] ** 2 if o["at"] is not None else np.inf
+                o["err"] = spread(cal, o["box"], 1080) if o["kind"] == "person" else 5 * d2 / (cal.center[2] * cal.K[1, 1])
             people = [o["box"] for o in found if o["kind"] == "person"]
             per_cam[t] = [o for o in found if o["at"] is not None and not (o["kind"] == "vehicle" and is_group(o["box"], people))]
+        weights.append([[o["err"] for o in found] for found in per_cam])
     tracks, n = follow(looks)
-    apart, data, count = [], [], {"person": 0, "vehicle": 0}
+    people = people_now(looks, weights, n)
+    cars = []
     for k in sorted(tracks, key=lambda k: min(k["looks"])):
-        count[k["kind"]] += 1
         start, path = smooth(k)
-        data.append({"id": f"{'P' if k['kind'] == 'person' else 'V'}{count[k['kind']]}", "kind": k["kind"], "start": int(start),
-                     "path": np.round(path, 2).tolist(),
-                     "boxes": {str(t): {str(c + 1): b for c, b in v["seen"].items()} for t, v in k["looks"].items()}})
-        for t, v in k["looks"].items():
-            if k["kind"] == "person" and len(v["seen"]) > 1:
-                at = v["each"]
-                apart += [np.hypot(*(np.array(at[i]) - at[j])) for i in range(len(at)) for j in range(i)]
-    (out / "tracks.json").write_text(json.dumps({"looks_per_second": 5, "looks": n, "tracks": data}))
-    for d in data:
-        p = np.array(d["path"])
-        print(f"{d['id']}: {d['start'] / 5:.1f} to {(d['start'] + len(p)) / 5:.1f} s, cameras "
-              f"{sorted({c for b in d['boxes'].values() for c in b})}, walked {np.hypot(*np.diff(p, axis=0).T).sum():.1f} m")
-    if apart:
-        print(f"same person in two cameras: {len(apart)} times, positions {100 * np.median(apart):.0f} cm apart (median)")
+        cars.append({"start": int(start), "path": np.round(path, 2).tolist()})
+    # the driver is already counted with the vehicle
+    for c in cars:
+        for i, p in enumerate(c["path"]):
+            t = c["start"] + i
+            people[t] = [q for q in people[t] if np.hypot(q[0] - p[0], q[1] - p[1]) > 1.1]
+    if len(cars) > 1:
+        raise SystemExit("more than one moving vehicle: cut_out() handles only one so far")
+    for c in cars:
+        with ProcessPoolExecutor(4) as pool:
+            done = list(pool.map(cut_out, [(*j, c["path"], c["start"]) for j in jobs]))
+        c["boxes"] = {str(i): b for i, (b, _) in enumerate(done, 1)}
+        for i, (_, how) in enumerate(done, 1):
+            print(f"forklift in camera {i}: {how['model']} outlines from the model, {how['kept']} replaced by the last good one, {how['moving']} taken from what moves")
+    (out / "tracks.json").write_text(json.dumps({"looks_per_second": 5, "looks": n, "people": people, "vehicles": cars}))
+    plan = json.loads((out / "cache" / "result_map.json").read_text())["map"]
+    heat([p for now in people for p in now], [p for c in cars for p in c["path"]], out / "heat.png", plan)
+    count = [len(p) for p in people]
+    print(f"people in view: {np.median(count):.0f} (median), at most {max(count)}; forklift tracks: {len(cars)}")
 
 
 if __name__ == "__main__":
