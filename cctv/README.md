@@ -38,9 +38,9 @@ Results in `out/cctv/<site>/`:
 ## Racks found automatically (`layout.py`)
 
 1. **Floor in each picture:** where people stood there is floor. From their feet, the floor is grown over the people-free still until the color changes (`TOL`; larger steps leak into the lowest shelves).
-2. **Free floor on the plan:** the calibration says where each floor pixel lies, exactly, without estimated depth.
+2. **Free floor on the plan:** the calibration says where each floor pixel lies, exactly, without estimated depth. Only floor close enough to be placed well is used: about 16 m for a camera 3 m up, about 30 m for one 6 to 7 m up with a narrow lens.
 3. **Aisles:** free floor that belongs to a straight run of at least 4 m and is at least 1.2 m wide.
-4. **Racks:** beside the long sides of an aisle, the blocked floor up to the next free floor behind it, at most 2.5 m deep and at least two bays long.
+4. **Racks:** beside the long sides of an aisle, the blocked floor up to the next free floor behind it, at most 2.5 m deep and at least two bays long. Floor that is only hidden (no camera saw it) also looks blocked, so the camera facing the rack front best has to see shelving there (CLIP, "a warehouse rack with boxes" against "an empty floor").
 5. **Shelf places:** each rack front a camera looks at, split into bays (2.5 m) and levels (shelves assumed at 1.6 and 3.1 m), unless another rack is in the way. They are judged like hand-drawn places.
 
 On Warehouse_026, compared with the hand-measured plan:
@@ -55,6 +55,8 @@ On Warehouse_026, compared with the hand-measured plan:
 | East-west aisle | y −2.0 to −0.2 m | y −2.5 to 0.0 m |
 
 It also finds a short corridor south of the south-east rack that the hand plan leaves out. Limits: it needs people walking in the aisles, it assumes racks along the plan's axes, shelf heights and bays are guesses, and floor places (pallets standing in an aisle) are not found yet, so there are no aisle alerts on found plans. Without a floor estimate from bare floor marked by hand, the floor height is right to about 4 to 7 cm instead of 3.
+
+On Warehouse_022 (narrow aisles, cameras 6 to 7.5 m up), drawn on the dataset's own top view: the found racks lie on the six real rack rows where the cameras see them, but only the parts in view (the rows are longer), and three short pieces stand across rack ends where there is free floor. These are the places to correct by hand.
 
 ## Other sites
 
@@ -75,9 +77,23 @@ bash scripts/test_clips.sh --delete            # remove the clips and results
 | Site | What is special |
 |---|---|
 | Warehouse_017 | simulated, open loading dock, a forklift with driver and a walking person, 3 cameras |
-| Warehouse_022 | simulated, narrow aisles between tall racks, 4 cameras |
+| Warehouse_022 | simulated, narrow aisles between tall racks, 4 cameras high up |
 | Warehouse_012 | simulated, open and crowded hall, people among walking robots, 4 of its 8 cameras |
 | Warehouse_027 | real, office building with a hall and narrow aisles, many people standing, 7 cameras, no true positions |
+
+Results so far (first minute):
+
+| | Warehouse_017 (dock) | Warehouse_022 (narrow aisles) |
+|---|---|---|
+| true people | 1 | 3 to 12 |
+| found | 100% | 53% |
+| wrong dots | 0% | 1% |
+| error | 0.23 m | 0.13 m |
+| dot changes person | 0 | 4 |
+| outline jitter, people | 7% | 6% |
+| forklift found, median error | 84%, 0.84 m | no vehicle |
+
+On Warehouse_022 the people that are missed are mostly far away in long aisles, where several people overlap and their feet are hidden, or they walk between the views. The cameras there hang 6 to 7.5 m high with a narrow lens, so people are placed out to about 25 m from them instead of 13 m (`reach()` in `track.py`); this raised "found" from 29 to 53% without more wrong dots. On Warehouse_017 the forklift dot sits toward the camera by about 0.8 m, and drifts at the far corner.
 
 
 ## Results on Warehouse_026 (4 cameras, 1 minute)

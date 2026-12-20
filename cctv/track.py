@@ -26,7 +26,7 @@ WALK = 0.3            # m per look while out of sight
 MIN_LOOKS = 20        # 4 s, shorter tracks are noise
 TRUCK = (2.6, 1.3, 2.4)  # m, length, width and height of a forklift
 CLOSE = 4             # m from the camera; closer, a small error of the position is large in the picture
-REACH = 13            # m from the camera
+REACH = 13            # m from the camera at least; high, zoomed cameras see further, see reach()
 
 
 def on_plane(cal, u, v, z):
@@ -35,7 +35,13 @@ def on_plane(cal, u, v, z):
 	if d[2] > -0.02:
 		return None
 	s = (z - cal.center[2]) / d[2]
-	return cal.center[:2] + s * d[:2] if s < REACH else None
+	return cal.center[:2] + s * d[:2] if s < reach(cal) else None
+
+
+def reach(cal):
+	"""How far along its rays a camera still places people well: until one picture row covers about 4.5 cm of floor.
+	Further, a person's feet are only a few rows tall and a wrong row moves them by meters."""
+	return max(REACH, float(np.sqrt(0.045 * cal.center[2] * cal.K[1, 1])))
 
 
 def height_at(cal, u, v, floor):
@@ -284,7 +290,7 @@ def cut_out(job):
 			for l in (-1, 1) for w in (-1, 1) for z in (0, H)])
 		u, v, z = cal.project(corner)
 		ok = np.isfinite(z) & (z > 0.3)
-		if ok.sum() < 4 or z[ok].max() > REACH + 2:
+		if ok.sum() < 4 or z[ok].max() > reach(cal) + 2:
 			before = None
 			continue
 		u, v = u[ok], v[ok]

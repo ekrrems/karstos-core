@@ -12,7 +12,7 @@ from flow import single_boxes
 
 PX = 10            # plan pixels per meter
 TOL = 1            # color step that still counts as the same floor (2 and 3 leak into low shelves)
-REACH = 16         # m, floor further away is too rough
+REACH = 16         # m at least; high, zoomed cameras see further, see reach()
 WIDE = 1.2         # m, narrowest aisle
 LONG = 4.0         # m, shortest aisle
 DEEP = 2.5         # m, deepest rack: double racks back to back
@@ -21,6 +21,8 @@ MARGIN = 1.0       # m of free floor beside an aisle that still belongs to it
 BAY = 2.5          # m between two uprights, assumed
 BEAMS = [1.6, 3.1] # m, shelf heights, assumed
 NEEDED = 2.0       # m, free width a vehicle needs
+RACK_WORDS = {"rack": (["a warehouse rack with boxes on its shelves", "pallet racking full of goods", "shelves with cardboard boxes"],
+	["an empty concrete floor", "an open warehouse floor", "a bare wall"])}
 
 
 def floor_in_picture(img, boxes, cal):
@@ -38,7 +40,12 @@ def floor_in_picture(img, boxes, cal):
 			cv2.floodFill(lab, grow, (x, y), 0, (TOL,) * 3, (TOL,) * 3, 4 | cv2.FLOODFILL_MASK_ONLY | (255 << 8))
 	m = cv2.morphologyEx(grow[1:-1, 1:-1], cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
 	m = cv2.resize(m, (w, h), interpolation=cv2.INTER_NEAREST) > 0
-	return m & (to_floor(cal, w, h)[0] < REACH), len(feet)
+	return m & (to_floor(cal, w, h)[0] < reach(cal)), len(feet)
+
+
+def reach(cal):
+	"""How far a camera's floor is still placed well: until one picture row covers about 7 cm."""
+	return max(REACH, float(np.sqrt(0.07 * cal.center[2] * cal.K[1, 1])))
 
 
 def to_floor(cal, w, h):
@@ -121,11 +128,30 @@ def racks_beside(free, aisles):
 				d, m = int(np.median(depth[s:e])), int(np.median(gap[s:e]))
 				near, far_ = (edge - m - d + 1, edge - m + 1) if side < 0 else (edge + m, edge + m + d)
 				box = (near, far_, s0 + s, s0 + e) if horizontal else (s0 + s, s0 + e, near, far_)
-				out.append({"box": box, "front": "y" if horizontal else "x", "side": side})
+				out.append({"box": box, "horizontal": horizontal, "face": far_ if side < 0 else near})
 	return out
 
 
-def find(cams_in, sensors_cal, boxes):
+def looks_like_rack(judge, imgs, cals, along, face, toward, lo, hi):
+	"""Does the front of a block look like shelving in the camera that faces it best? Unseen floor is not a rack.
+	toward: +1 or -1, the side of the front where the aisle is."""
+	corners = [(a, face, z) if along == "x" else (face, a, z) for a, z in ((lo, 0.2), (hi, 0.2), (hi, 2.0), (lo, 2.0))]
+	best = (0, None)
+	for img, cal in zip(imgs, cals):
+		u, v, z = cal.project(np.array(corners, float))
+		if not np.isfinite(z).all() or z.min() < 1 or z.max() > reach(cal):
+			continue
+		if (cal.center[1 if along == "x" else 0] - face) * toward <= 0:  # sees it from behind
+			continue
+		h, w = img.shape[:2]
+		poly = np.c_[u, v].clip([0, 0], [w - 1, h - 1]).astype(np.int32)
+		area = cv2.contourArea(poly.astype(np.float32))
+		if area > max(3000, best[0]):
+			best = (area, judge.score(img, poly, "rack"))
+	return best[1] is not None and best[1] > 0
+
+
+def find(cams_in, sensors_cal, boxes, models="data/models"):
 	"""Plan dict (racks, aisles) like in sites/<site>.json, or None when too little floor was seen.
 	cams_in: still images; sensors_cal: calibrations; boxes: detections per camera."""
 	cams, seeds = [], 0
@@ -138,13 +164,22 @@ def find(cams_in, sensors_cal, boxes):
 		return None, cams
 	to_x, to_y = lambda c: round(float(x0 + c / PX), 2), lambda r: round(float(y1 - r / PX), 2)
 	found = [(*a, True) for a in corridors(free, True)] + [(*a, False) for a in corridors(free, False)]
-	aisles = []
-	for n, (r0, r1, c0, c1, horizontal) in enumerate(sorted(found, key=lambda a: (-(a[1] - a[0]) * (a[3] - a[2]))), 1):
-		aisles.append({"name": f"Aisle {n}", "along": "x" if horizontal else "y", "x": [to_x(c0), to_x(c1)], "y": [to_y(r1), to_y(r0)]})
-	racks = []
-	for n, k in enumerate(racks_beside(free, [(*a[:4], a[4]) for a in found]), 1):
+	aisles, kept = [], []
+	for r0, r1, c0, c1, horizontal in sorted(found, key=lambda a: (-(a[1] - a[0]) * (a[3] - a[2]))):
+		# open floor is a corridor both ways: keep it once
+		if any(max(0, min(r1, k[1]) - max(r0, k[0])) * max(0, min(c1, k[3]) - max(c0, k[2])) > 0.7 * (r1 - r0) * (c1 - c0) for k in kept):
+			continue
+		kept.append((r0, r1, c0, c1))
+		aisles.append({"name": f"Aisle {len(aisles) + 1}", "along": "x" if horizontal else "y", "x": [to_x(c0), to_x(c1)], "y": [to_y(r1), to_y(r0)]})
+	from occupancy import OccupancyJudge
+	judge, racks = OccupancyJudge(models, 4, RACK_WORDS), []
+	for k in racks_beside(free, [(*a[:4], a[4]) for a in found]):
 		r0, r1, c0, c1 = k["box"]
-		racks.append({"name": f"Rack {n}", "x": [to_x(c0), to_x(c1)], "y": [to_y(r1), to_y(r0)], "beams": BEAMS, "found": True})
+		x, y = [to_x(c0), to_x(c1)], [to_y(r1), to_y(r0)]
+		along, face = ("x", to_y(k["face"])) if k["horizontal"] else ("y", to_x(k["face"]))
+		middle = np.mean(y if along == "x" else x)
+		if looks_like_rack(judge, cams_in, sensors_cal, along, face, np.sign(face - middle), *(x if along == "x" else y)):
+			racks.append({"name": f"Rack {len(racks) + 1}", "x": x, "y": y, "beams": BEAMS, "found": True})
 	return {"note": "Found by layout.py from the floor people walked on. Bays and shelf heights are assumed.",
 		"racks": racks, "bay": BAY, "aisles": aisles, "needed_width": NEEDED}, cams
 
@@ -200,7 +235,7 @@ def shelf_places(plan, cal, w, h, number):
 				for j, (z0, z1) in enumerate(zip(levels, levels[1:])):
 					corners = [(a, face, z) if along == "x" else (face, a, z) for a, z in ((a0, z0), (a1, z0), (a1, z1), (a0, z1))]
 					u, v, z = cal.project(np.array(corners, float))
-					if not np.isfinite(z).all() or z.max() > REACH or z.min() < 1:
+					if not np.isfinite(z).all() or z.max() > reach(cal) or z.min() < 1:
 						continue
 					mid = np.mean(corners, 0)
 					normal = np.array([0, 1, 0] if along == "x" else [1, 0, 0]) * (1 if face == r[other][1] else -1)
@@ -236,7 +271,7 @@ def main():
 	imgs = [cv2.imread(str(out / f"camera_{n}.jpg")) for n in range(1, len(cams) + 1)]
 	cals = [Calibration(sensors[c["id"]]) for c in cams]
 	boxes = [json.loads((out / "cache" / f"people_{c['id']}.json").read_text())["boxes"] for c in cams]
-	plan, floors = find(imgs, cals, boxes)
+	plan, floors = find(imgs, cals, boxes, a.models)
 	if plan is None:
 		print("too little floor seen: no layout")
 		return

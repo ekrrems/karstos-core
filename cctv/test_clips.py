@@ -60,7 +60,7 @@ def run(name):
 	sensors = {s["id"]: s for s in json.loads((folder / "calibration.json").read_text())["sensors"]}
 	part = CLIPS[name][0]
 	site = {"name": name, "source": f"NVIDIA PhysicalAI-SmartSpaces, MTMC_Tracking_2026/{part}/{name} (CC BY 4.0), first {SECONDS} s",
-		"note": "No shelf places or aisles are marked for this site, only people and vehicles are shown.",
+		"note": "Nothing was marked by hand for this site: racks, aisles and shelf places were found automatically from the floor people walked on.",
 		"plan": {"racks": [], "aisles": [], "bay": 2.5, "needed_width": 2.0},
 		"cameras": [{"id": i, "name": f"Camera {n}", "locations": []} for n, i in enumerate(ids, 1)]}
 	(out / "site.json").write_text(json.dumps(site))

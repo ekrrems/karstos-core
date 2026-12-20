@@ -233,9 +233,10 @@ def main():
 	r, c_ = r[keep], c_[keep]
 	parts.append((np.stack([x0 + (c_ + 0.5) / PX, y1 - (r + 0.5) / PX, np.zeros(len(r))], 1), plan.reshape(H, W, 3)[r, c_][:, ::-1].astype(float)))
 	xyz, rgb = np.concatenate([p for p, _ in parts]), np.concatenate([c for _, c in parts])
-	q = np.round(xyz * 500).astype(np.int16)  # 2 mm steps
+	unit = max(0.002, np.ceil(np.abs(xyz).max() / 32 + 0.001) / 1000)  # 2 mm steps; coarser on sites far from 0, to fit 16 bits
+	q = np.round(xyz / unit).astype(np.int16)
 	cloud = base64.b64encode(q.tobytes() + rgb.round().astype(np.uint8).tobytes()).decode()
-	(out / "cloud.js").write_text(f'const CLOUD = {{n: {len(q)}, unit: 0.002, data: "{cloud}"}};\n')
+	(out / "cloud.js").write_text(f'const CLOUD = {{n: {len(q)}, unit: {unit:g}, data: "{cloud}"}};\n')
 	with open(out / "map.ply", "w") as f:
 		f.write(f"ply\nformat ascii 1.0\nelement vertex {len(q)}\nproperty float x\nproperty float y\nproperty float z\n"
 			"property uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n")
