@@ -1,12 +1,88 @@
-# karstos-core
+# Karstos Core
 
-C++ mapping core for Karstos: several cameras walk (or watch) a warehouse, and the system builds a metric 3D digital twin: camera poses, a colored point cloud, rack faces, aisles and storage levels.
+![dashboard from four fixed cameras](docs/cctv_demo.gif)
 
-It is our own warehouse-specific SfM, built on open-source parts we control (OpenCV, Ceres, Eigen) and packaged with Conan.
+Karstos turns ordinary camera pictures into a live overview of a warehouse: where goods stand, which aisles are blocked, where the forklift is. It has two parts:
+
+1. **[Real warehouse](#1-real-warehouse):** a dashboard from the fixed cameras a warehouse already has, shown on real video.
+2. **[Phone simulation](#2-phone-simulation):** walk a virtual phone through a simulated warehouse and watch the 3D map grow.
+
+**See it without installing anything:** download [`docs/index.html`](docs/index.html) and open it in a browser. It is the whole dashboard in one file, playing a recorded clip.
+
+*Demo video: NVIDIA PhysicalAI-SmartSpaces, CC BY 4.0, modified. People are blurred.*
+
+## Install
+
+On a Mac with [Homebrew](https://brew.sh):
+
+```bash
+git clone <address of this repository>
+cd karstos-core
+bash scripts/setup.sh
+```
+
+This installs the programs in [`Brewfile`](Brewfile) and the Python packages in [`requirements.txt`](requirements.txt). The C++ libraries are listed in [`conanfile.py`](conanfile.py) and fetched by `scripts/build.sh`. On Linux, `setup.sh` tells you which programs to install yourself; Linux is not tested yet.
+
+## 1. Real warehouse
+
+```bash
+bash scripts/run_cctv.sh
+```
+
+The first run downloads 1.1 GB of videos and AI models and takes about 25 minutes, later runs about 5. Then the dashboard opens:
+
+- four cameras, the floor map and the key numbers run on one clock; people are blurred and only counted, never identified
+- which aisle the forklift is in, and an alert when goods make an aisle too narrow
+- every shelf place: full, empty or unclear, compared with an export of the warehouse system (`WMS=export.csv bash scripts/run_cctv.sh`)
+- 3D model, heat map and a search
+
+How it works, what it cannot do yet, and measured results: [cctv/README.md](cctv/README.md).
+
+## 2. Phone simulation
+
+![live simulator](docs/live.png)
+
+Walk a virtual phone through the simulated warehouse and watch the point cloud being built:
+
+```bash
+bash scripts/build.sh                  # once: builds the C++ core
+bash scripts/run_live.sh               # opens http://127.0.0.1:8765
+bash scripts/run_live.sh --autopilot   # explores by itself from the start
+build/Release/karstos_live --headless --seed 42   # no UI: explore, finish, write the results
+```
+
+- **Drive:** W/S walk, A/D sidestep, arrow keys turn and tilt. The arrow on the top-down map points to the best unseen area.
+- **Autopilot:** walks to unseen areas until none is worth the walk. A movement key takes control back.
+- **Hide outliers** (on by default) leaves points out of the view and the PLY that are too uncertain or stand alone. Finish also writes `twin_points_all.ply` with everything. For batch maps: `karstos_map --clean`.
+- **Dense model** appears after Finish (`twin_dense.ply`): racks and boxes filled in as planes. On a 700-frame walk: 207,000 points instead of 38,000, 94% within 10 cm of a real surface, uprights covered 67% instead of 17%. For batch maps: `karstos_map --dense`.
+- **Save PLY** writes the current cloud; it is also saved every 20 keyframes. **Finish** runs a last optimization and writes everything.
+- **Warehouse view:** the whole building with its fixed CCTV cameras, what each one covers and where the phone took its pictures. Click a camera to see its live image. These cameras are for overview only and add nothing to the map (`--cctv N` sets how many).
+- Other layouts: `--aisles 3 --bays 8 --levels 4 --seed 5`.
+
+Each run gets its own folder `out/live/<time>/`: the usual map outputs, `explored.png` (the map the autopilot used) and `dataset/` (the recorded walk, which `karstos_map --data` can process again).
+
+How it works: `live.cpp` adds one keyframe per 0.25 m or 12 degrees, matches it with recent and nearby keyframes, checks every match against the VIO motion, and uses the same registration, triangulation and BA as the batch pipeline. `explore.cpp` builds a top-down grid from the phone's own map and picks the next view. Neither reads the simulator's ground truth; "rack faces seen" and "position error" on the page do, for display only.
+
+Autopilot on three layouts (2 aisles, 6 bays, 3 levels; `--headless`), each ending by itself:
+
+| Seed | Walk | Keyframes in map | Rack faces seen | Position error (RMSE) | VIO alone | Faces / levels found |
+|---|---|---|---|---|---|---|
+| 7 | 221 m | 943/1188 | 84% | 0.018 m | 0.188 m | 4/4, 3/3 |
+| 42 | 254 m | 1082/1370 | 90% | 0.011 m | 0.149 m | 4/4, 3/3 |
+| 3 | 353 m | 1487/1921 | 91% | 0.014 m | 0.242 m | 4/4, 3/3 |
+
+- What is missed is mostly the lowest (0.3 m) and highest (above 3.5 m) shelf areas.
+- Keyframes facing plain walls have too few features and stay out of the map; VIO bridges them.
+- The simulated VIO drifts in position only. Real ARKit heading drifts too, which is not tested yet.
+- On one recorded 238-keyframe walk, batch `karstos_map` registered only 21 frames: it has no VIO bridging.
+
+## The mapping core
+
+C++ library behind the simulation: several cameras walk (or watch) a warehouse, and the system builds a metric 3D digital twin with camera poses, a colored point cloud, rack faces, aisles and storage levels. It is our own warehouse-specific SfM, built on open-source parts we control (OpenCV, Ceres, Eigen) and packaged with Conan.
 
 ![top view](docs/twin_topdown.png)
 
-## What it does
+### What it does
 
 ```
 camera videos / images  (N moving cameras + optional fixed CCTV, optional phone VIO poses)
@@ -23,7 +99,7 @@ camera videos / images  (N moving cameras + optional fixed CCTV, optional phone 
   eval.cpp       accuracy vs ground truth
 ```
 
-## Results on the synthetic warehouse
+### Results on the synthetic warehouse
 
 Dataset: 2 aisles, 6 bays, 3 levels, 3 moving cameras (left, right, forward-swaying) + 2 fixed CCTV, 260 frames at 640x480. Simulated phone VIO drifts like a random walk (0.102 m RMS).
 
@@ -45,7 +121,7 @@ Reproduce with `bash scripts/run_demo.sh`.
 ![side view](docs/twin_side.png)
 ![frames](docs/sample_frames.jpg)
 
-## Build
+### Build
 
 **Conan (pinned, reproducible):**
 ```bash
@@ -62,7 +138,7 @@ bash scripts/build_brew.sh
 
 Package check: `conan create .` builds the package and runs `test_package/`.
 
-## Run
+### Run
 
 ```bash
 # synthetic warehouse with ground truth
@@ -78,51 +154,6 @@ build/Release/karstos_map --data data/shelf --out out/shelf
 Outputs in `out/<name>/`: `poses.csv`, `twin_points.ply` (open in MeshLab/CloudCompare), `twin_topdown.png`, `twin_side.png`, `twin.yaml` (racks + stats), `report.txt`.
 
 Useful flags: `--no-manhattan`, `--no-priors`, `--prior-sigma 0.15`, `--manhattan-weight 0.5`, `--features 1500`, `--window 1.6`, `--exhaustive`, `--clean`, `--dense`, `--auto-focal`. `KARSTOS_DEBUG=1` prints every registration.
-
-## Live simulator
-
-Walk a virtual phone through the simulated warehouse and watch the point cloud being built:
-
-```bash
-bash scripts/run_live.sh               # opens http://127.0.0.1:8765
-bash scripts/run_live.sh --autopilot   # explores by itself from the start
-build/Release/karstos_live --headless --seed 42   # no UI: explore, finish, write the results
-```
-
-- **Drive:** W/S walk, A/D sidestep, arrow keys turn and tilt. The arrow on the top-down map points to the best unseen area.
-- **Autopilot:** walks to unseen areas until none is worth the walk. A movement key takes control back.
-- **Hide outliers** (on by default) leaves points out of the view and the PLY that are too uncertain or stand alone. Finish also writes `twin_points_all.ply` with everything. For batch maps: `karstos_map --clean`.
-- **Dense model** appears after Finish (`twin_dense.ply`): racks and boxes filled in as planes. On a 700-frame walk: 207,000 points instead of 38,000, 94% within 10 cm of a real surface, uprights covered 67% instead of 17%. For batch maps: `karstos_map --dense`.
-- **Save PLY** writes the current cloud; it is also saved every 20 keyframes. **Finish** runs a last optimization and writes everything.
-- **Warehouse view:** the whole building with its fixed CCTV cameras, what each one covers and where the phone took its pictures. Click a camera to see its live image. These cameras are for overview only and add nothing to the map (`--cctv N` sets how many).
-- Other layouts: `--aisles 3 --bays 8 --levels 4 --seed 5`.
-
-Each run gets its own folder `out/live/<time>/`: the usual map outputs, `explored.png` (the map the autopilot used) and `dataset/` (the recorded walk, which `karstos_map --data` can process again).
-
-How it works: `live.cpp` adds one keyframe per 0.25 m or 12 degrees, matches it with recent and nearby keyframes, checks every match against the VIO motion, and uses the same registration, triangulation and BA as the batch pipeline. `explore.cpp` builds a top-down grid from the phone's own map and picks the next view. Neither reads the simulator's ground truth; "rack faces seen" and "position error" on the page do, for display only.
-
-![live simulator](docs/live.png)
-
-Autopilot on three layouts (2 aisles, 6 bays, 3 levels; `--headless`), each ending by itself:
-
-| Seed | Walk | Keyframes in map | Rack faces seen | Position error (RMSE) | VIO alone | Faces / levels found |
-|---|---|---|---|---|---|---|
-| 7 | 221 m | 943/1188 | 84% | 0.018 m | 0.188 m | 4/4, 3/3 |
-| 42 | 254 m | 1082/1370 | 90% | 0.011 m | 0.149 m | 4/4, 3/3 |
-| 3 | 353 m | 1487/1921 | 91% | 0.014 m | 0.242 m | 4/4, 3/3 |
-
-- What is missed is mostly the lowest (0.3 m) and highest (above 3.5 m) shelf areas.
-- Keyframes facing plain walls have too few features and stay out of the map; VIO bridges them.
-- The simulated VIO drifts in position only. Real ARKit heading drifts too, which is not tested yet.
-- On one recorded 238-keyframe walk, batch `karstos_map` registered only 21 frames: it has no VIO bridging.
-
-## Storage check from fixed cameras
-
-![storage check demo](docs/cctv_demo.gif)
-
-`bash scripts/run_cctv.sh` takes the video of a few fixed cameras, blurs the people, puts everything on one floor plan and shows which storage locations are full, empty or unclear. See [cctv/README.md](cctv/README.md).
-
-Demo video: NVIDIA PhysicalAI-SmartSpaces, CC BY 4.0, modified.
 
 ## Speed
 

@@ -40,21 +40,30 @@ if [[ ! -x $VENV/bin/python ]]; then
 fi
 cmp -s cctv/requirements.txt $VENV/installed.txt || { $VENV/bin/pip install -q -r cctv/requirements.txt; cp cctv/requirements.txt $VENV/installed.txt; }
 
-echo "finding people (kept for the next run)"
+mkdir -p $OUT
+LOCK=$OUT/running
+if [[ -f $LOCK ]] && ps -p "$(cat $LOCK)" -o command= | grep -q run_cctv; then echo "Another run is still going. Wait for it, or stop it with Ctrl+C in its window."; exit 1; fi
+echo $$ > $LOCK
+STEP=0
+step() { STEP=$((STEP + 1)); echo; echo "[$STEP/7] $(date +%H:%M:%S) $1"; }
+trap 'code=$?; rm -f $LOCK $OUT/*.part.*; if [[ $code != 0 ]]; then echo; echo "STOPPED in step $STEP of 7, the result is not complete. Run the same command again."; fi' EXIT
+trap 'exit 130' INT TERM
+echo "Seven steps, about 5 minutes on an Apple M4 (25 the first time). Some steps print nothing for 2 minutes: that is normal."
+step "finding people (kept for the next run)"
 $VENV/bin/python cctv/detect.py --site cctv/sites/$SITE.json --videos $DATA/videos --out $OUT/cache
-echo "cutting out their shapes (kept for the next run)"
+step "cutting out their shapes (kept for the next run)"
 $VENV/bin/python cctv/silhouettes.py --site cctv/sites/$SITE.json --videos $DATA/videos --out $OUT/cache
-echo "blurring and checking locations"
+step "blurring and checking locations, about 2 minutes"
 $VENV/bin/python cctv/process.py --site cctv/sites/$SITE.json --videos $DATA/videos --out $OUT
-echo "building the floor plan and 3D view"
+step "building the floor plan and 3D view"
 $VENV/bin/python cctv/site_map.py --site cctv/sites/$SITE.json --calibration $DATA/calibration.json --out $OUT
-echo "finding people and the forklift on the floor plan"
+step "finding people and the forklift on the floor plan, 2 to 3 minutes"
 $VENV/bin/python cctv/track.py --site cctv/sites/$SITE.json --videos $DATA/videos --calibration $DATA/calibration.json --out $OUT
-echo "comparing with the warehouse system, checking the aisles"
+step "comparing with the warehouse system, checking the aisles"
 # WMS=your_export.csv bash scripts/run_cctv.sh uses your own data (columns: location, occupied, article, quantity)
 if [[ -n "${WMS:-}" ]]; then $VENV/bin/python cctv/report.py --wms "$WMS" --out $OUT
 else $VENV/bin/python cctv/report.py --wms cctv/sites/${SITE}_wms_demo.csv --wms-demo --out $OUT; fi
-echo "rendering the demo"
+step "rendering the videos"
 $VENV/bin/python cctv/demo.py --out $OUT
-echo "result: $PWD/$OUT/index.html"
+echo; echo "DONE $(date +%H:%M:%S): $PWD/$OUT/index.html"
 if command -v open >/dev/null && [[ -z "${NO_OPEN:-}" ]]; then open $OUT/index.html; fi

@@ -1,0 +1,2 @@
+# Python packages of the warehouse dashboard. scripts/setup.sh installs them into build/vision-venv.
+-r cctv/requirements.txt

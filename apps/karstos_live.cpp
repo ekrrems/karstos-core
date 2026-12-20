@@ -899,6 +899,8 @@ int main(int argc, char** argv) {
     };
 
     httplib::Server srv;
+    // the library's default lets two programs share a port; then the browser may reach an old simulator
+    srv.set_socket_options([](socket_t sock) { httplib::set_socket_opt(sock, SOL_SOCKET, SO_REUSEADDR, 1); });
     // only this machine's own page may talk to the app
     srv.set_pre_routing_handler([](const httplib::Request& q, httplib::Response& r) {
       const std::string h = q.get_header_value("Host");

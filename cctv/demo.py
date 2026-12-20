@@ -1,6 +1,7 @@
 """Step 7: the videos for the dashboard, and a demo video and GIF. Four blurred cameras next to the shared floor plan. People are neither named nor followed."""
 import argparse
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -176,9 +177,14 @@ class Scene:
         return out
 
 
+def part(path):
+    """Where a file is written until it is complete."""
+    return path.with_name(f"{path.stem}.{os.getpid()}.part{path.suffix}")
+
+
 def writer(path, w, h, quality, *more):
     return subprocess.Popen(["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{h}", "-r", str(FPS),
-                             "-i", "-", "-c:v", "libx264", "-crf", str(quality), *more, "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(path)],
+                             "-i", "-", "-c:v", "libx264", "-crf", str(quality), *more, "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(part(path))],
                             stdin=subprocess.PIPE)
 
 
@@ -192,7 +198,8 @@ def main():
     caps = [cv2.VideoCapture(str(out / f"camera_{c['number']}.mp4")) for c in s.result["cameras"]]
     target = out / "demo.mp4"
     enc = writer(target, W, H, 21)
-    live = [writer(out / f"live_{c['number']}.mp4", *LIVE, 26, "-g", str(FPS)) for c in s.result["cameras"]]
+    targets = [out / f"live_{c['number']}.mp4" for c in s.result["cameras"]]
+    live = [writer(p, *LIVE, 26, "-g", str(FPS)) for p in targets]
     n = 0
     status = [l["status"] for c in s.result["cameras"] for l in c["locations"] if l["kind"] == "rack"]
     while True:
@@ -225,10 +232,15 @@ def main():
         e.stdin.close()
         if e.wait():
             raise RuntimeError("ffmpeg failed")
+    if not n:
+        raise RuntimeError("the camera videos cannot be read")
+    for p in (target, *targets):
+        part(p).replace(p)
     start, end = a.gif
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", str(start), "-t", str(end - start), "-i", str(target), "-vf",
                     "fps=7,scale=1120:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=160:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle",
-                    str(out / "demo.gif")], check=True)
+                    str(part(out / "demo.gif"))], check=True)
+    part(out / "demo.gif").replace(out / "demo.gif")
     print(f"demo.mp4: {n / FPS:.0f} s, {target.stat().st_size / 1e6:.1f} MB; demo.gif: {(out / 'demo.gif').stat().st_size / 1e6:.1f} MB")
 
 

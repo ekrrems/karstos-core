@@ -45,6 +45,7 @@ h1{font-size:21px;font-weight:800;letter-spacing:-.01em;align-self:center;margin
 #wall.one{grid-template-columns:1fr}#wall.one figure{cursor:default}
 #wall video,#wall svg{position:absolute;inset:0;width:100%;height:100%}
 #wall figcaption{position:absolute;left:0;top:0;background:var(--ink);color:#fff;padding:2px 9px;font-size:13px;font-weight:700;pointer-events:none}
+#wall .gone{position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:20px;background:#b3200e;color:#fff;font-weight:700}
 #wall .tag{position:absolute;transform:translate(-50%,-100%);background:var(--orange);color:var(--ink);font-size:12px;font-weight:700;padding:1px 7px;white-space:nowrap;pointer-events:none}
 #plan{display:block;width:100%;max-height:calc(100vh - 250px);margin:auto}
 [data-view=overview] #plan{max-height:430px}
@@ -116,6 +117,8 @@ td small{color:var(--soft)}
 <script src="cloud.js"></script>
 <script>
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],NAME={full:'Full',empty:'Empty',check:'Check',hidden:"Can't see"};
+// files next to the page, or packed into it by export_page.py
+const packed={},file=n=>{const f=window.FILES?.[n];if(!f)return n;return packed[n]??=URL.createObjectURL(new Blob([Uint8Array.from(atob(f[1]),c=>c.charCodeAt(0))],{type:f[0]}))};
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e};
 const NS='http://www.w3.org/2000/svg',svg=(t,at,parent)=>{const e=document.createElementNS(NS,t);for(const k in at)e.setAttribute(k,at[k]);parent?.append(e);return e};
 const all=RESULT.cameras.flatMap(c=>c.locations.map(l=>({...l,cam:c}))),byId=Object.fromEntries(all.map(l=>[l.id,l]));
@@ -142,7 +145,9 @@ $('#tabs').onclick=e=>{if(e.target.dataset.v)go(e.target.dataset.v)};
 // ---- fixed parts
 const wall=$('#wall'),plan=$('#plan');
 for(const c of RESULT.cameras){
-  const f=el('figure'),v=el('video'),cap=el('figcaption','',`${c.name}, ${c.aisle}`);f.dataset.cam=c.number;Object.assign(v,{src:`live_${c.number}.mp4`,muted:true,playsInline:true,preload:'auto',poster:`camera_${c.number}.jpg`});
+  const f=el('figure'),v=el('video'),cap=el('figcaption','',`${c.name}, ${c.aisle}`);f.dataset.cam=c.number;Object.assign(v,{src:file(`live_${c.number}.mp4`),muted:true,playsInline:true,preload:'auto',poster:file(`camera_${c.number}.jpg`)});
+  // without this, the still picture without people would pass for the video
+  v.onerror=()=>{v.hidden=true;if(!f.querySelector('.gone'))f.append(el('div','gone','This video is missing or damaged. Run scripts/run_cctv.sh again.'))};
   f.append(v,svg('svg',{viewBox:`0 0 ${c.width} ${c.height}`}),cap,el('div','tag'));f.onclick=e=>{if(view==='overview'||!cam){if(view==='cameras'&&e.target.closest('path'))return;cam=c;go('cameras')}};wall.append(f);
   const b=el('button','',c.name);b.dataset.c=c.number;$('#cams').append(b);
 }
@@ -195,7 +200,7 @@ const X=x=>100*(x-M.x0),Y=y=>100*(M.y1-y),W=X(M.x1),H=Y(M.y0),U=W/900;
 let layer=null;
 function drawMap(){
   const s=plan,pts=q=>q.map(a=>X(a[0])+','+Y(a[1])).join(' '),big=view==='map',lv=big?level:'Floor';s.replaceChildren();s.setAttribute('viewBox',`0 ${.1*H} ${W} ${.86*H}`);
-  svg('rect',{width:W,height:H,fill:'#fff'},s);svg('image',{href:'floor.jpg',width:W,height:H},s);if(heat&&big)svg('image',{href:'heat.png',width:W,height:H},s);
+  svg('rect',{width:W,height:H,fill:'#fff'},s);svg('image',{href:file('floor.jpg'),width:W,height:H},s);if(heat&&big)svg('image',{href:file('heat.png'),width:W,height:H},s);
   for(const c of RESULT.cameras){const[x,y]=c.position,R=4,a=c.heading,h=c.half_view;svg('polygon',{class:'cone',points:pts([[x,y],...[-1,-.5,0,.5,1].map(k=>[x+R*Math.cos(a+k*h),y+R*Math.sin(a+k*h)])])},s)}
   if(aisle||!big)for(const a of WAYS){const p=svg('rect',{x:X(a.x[0]),y:Y(a.y[1]),width:100*(a.x[1]-a.x[0]),height:100*(a.y[1]-a.y[0]),class:'way'+(a.name===selA?' sel':'')},s);svg('title',{},p).textContent=a.name;p.onclick=()=>pickWay(a.name)}
   for(const l of [...all].sort((a,b)=>(a.id===sel)-(b.id===sel))){if(!l.plan||l.level!==lv||l.leads===false||(bareFloor(l)&&l.id!==sel))continue;const p=svg('polygon',{points:pts(l.plan),class:`shape onmap ${l.status}${l.id===sel?' sel':''}`},s);svg('title',{},p).textContent=`${l.id}: ${NAME[l.status]}`;p.onclick=()=>pick(l)}
@@ -299,7 +304,7 @@ if(gl){
 }else $('#hint').textContent='This browser cannot show the 3D view.';
 
 $('#foot').append(`Clip: ${RESULT.source}. People are blurred: shape and movement stay visible, faces do not. ${RESULT.note} Tables: `);
-for(const[f,n]of[['occupancy.csv','all places'],...(RESULT.wms?[['wms_differences.csv','differences']]:[]),['map.ply','3D points']]){const a=el('a','',n);a.href=f;a.download='';$('#foot').append(a,' ')}
+for(const[f,n]of[['occupancy.csv','all places'],...(RESULT.wms?[['wms_differences.csv','differences']]:[]),...(window.FILES?[]:[['map.ply','3D points']])]){const a=el('a','',n);a.href=file(f);a.download=f;$('#foot').append(a,' ')}
 play(playing);draw();requestAnimationFrame(tick);
 </script>
 </body>

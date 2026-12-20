@@ -30,6 +30,8 @@ Results in `out/cctv/<site>/`:
 6. **`report.py`** compares with the warehouse system, checks the aisles and says which aisle the forklift was in, and when.
 7. **`demo.py`** renders the camera videos for the dashboard, the demo video and the GIF.
 
+`export_page.py` packs the finished dashboard into one HTML file for sharing (`docs/index.html`).
+
 `sites/<site>.json` holds the rough outline of each location per camera, drawn by hand once. `plan` holds racks, aisles and the width a vehicle needs, in meters. `blocked` marks what a camera cannot see; `privacy_zones` are always blurred strongly.
 
 ## Results on Warehouse_026 (4 cameras, 1 minute)

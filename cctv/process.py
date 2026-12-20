@@ -1,6 +1,7 @@
 """Step 2: people-free still images, blurred videos, outlines of the goods and the status of every location."""
 import argparse
 import json
+import os
 import subprocess
 import warnings
 from concurrent.futures import ProcessPoolExecutor
@@ -155,10 +156,11 @@ def process(job):
     zone = c.zones(np.zeros((h, w), np.uint8))
     every = max(1, round(c.fps / VIDEO_FPS))
     target = out / f"camera_{number}.mp4"
+    part = target.with_suffix(f".{os.getpid()}.part.mp4")  # own name: an interrupted run may still be writing
     enc = subprocess.Popen(
         ["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{h}", "-r",
          f"{c.fps / every:g}", "-i", "-", "-vf", "scale=1280:-2", "-c:v", "libx264", "-threads", "2", "-crf", "24",
-         "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(target)], stdin=subprocess.PIPE)
+         "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(part)], stdin=subprocess.PIPE)
     n = 0
     for i, f in c.read(every):
         coarse = np.maximum(c.silhouettes(i, w, h), moving(f, soft_clean) * MOVER)
@@ -170,6 +172,7 @@ def process(job):
     enc.stdin.close()
     if enc.wait():
         raise RuntimeError("ffmpeg failed")
+    part.replace(target)
 
     judge, seg = OccupancyJudge(models, 2), Segmenter(models, 2)
     seg.look(clean)
