@@ -116,6 +116,10 @@ Autopilot on three layouts (2 aisles, 6 bays, 3 levels; `--headless`), each endi
 - The simulated VIO drifts in position only. Real ARKit heading drifts too, which is not tested yet.
 - On one recorded 238-keyframe walk, batch `karstos_map` registered only 21 frames: it has no VIO bridging.
 
+## Storage check from fixed cameras
+
+`bash scripts/run_cctv.sh` takes CCTV video, blurs the people and shows which storage locations are full, empty or unclear. See [cctv/README.md](cctv/README.md).
+
 ## Dataset format (the Karstos frame format)
 
 ```

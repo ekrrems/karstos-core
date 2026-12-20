@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='100 98 200 200'%3E%3Cpath fill='%2315171a' d='M100 98h200v200H100z'/%3E%3Cpath fill='%23eceeec' d='M129.600 113h8.800v40.300h66v8.700h-66v31.500h66v8.800h-66v31.300h66v8.700h-66v40.700h-8.800z'/%3E%3Cpath fill='none' stroke='%23eceeec' stroke-width='8.2' d='M268.400 113.500 199 198l69.700 84.500'/%3E%3Cpath fill='%23ff5a1f' d='M156 168.500h36.700v23H156z'/%3E%3C/svg%3E">
+<title>Karstos Robotics: storage check</title>
+<style>
+:root{--ink:#15171a;--paper:#fff;--soft:#555a5f;--line:#c9cdcd;--orange:#ff5a1f;--blue:#0057b8;font:16px/1.4 "Helvetica Neue",Helvetica,Arial,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink)}
+h1,h2,p,dl,dd{margin:0}
+header{background:var(--ink);color:#eceeec;display:flex;align-items:center;gap:12px;padding-right:16px}
+header svg{width:62px;height:62px;flex:none}
+h1{font-size:24px;font-weight:800;letter-spacing:-.01em}h1 b{font-weight:400}
+header p{margin-left:auto;text-align:right;font-size:14px}
+#sum{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:4px solid var(--ink)}
+#sum div{padding:10px 16px}
+#sum dd{font-size:clamp(30px,4vw,52px);font-weight:800;letter-spacing:-.03em;line-height:1.05}
+#sum dt{font-size:14px;color:var(--soft)}
+main{display:grid;grid-template-columns:minmax(0,3fr) minmax(300px,2fr);align-items:start}
+#left{border-right:4px solid var(--ink)}
+nav{display:flex;flex-wrap:wrap;gap:8px 16px;padding:12px 16px}
+.set{display:flex}
+button{font:inherit;color:var(--ink);background:#fff;border:1.5px solid var(--ink);padding:6px 14px;cursor:pointer}
+.set button+button{margin-left:-1.5px}
+button:hover{background:#e9eaea}
+button.on{background:var(--orange)}
+button:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+#pic{position:relative;background:#000;aspect-ratio:16/9}
+#pic img,#pic video,#pic svg{position:absolute;inset:0;width:100%;height:100%}
+#pic polygon{stroke-width:4;cursor:pointer;vector-effect:non-scaling-stroke}
+.full{--c:#15171a}.empty{--c:#ff5a1f}.check{--c:#0057b8}.hidden{--c:#8a9091}
+polygon.full{fill:#15171a33;stroke:#fff}polygon.empty{fill:#ff5a1f40;stroke:#ff5a1f}polygon.check{fill:#0057b840;stroke:#6db0ff;stroke-dasharray:10 6}polygon.hidden{fill:#8a909166;stroke:#d5d9d9;stroke-dasharray:3 6}
+polygon.sel{stroke-width:8;fill-opacity:.55}
+#detail{padding:12px 16px;min-height:92px}
+#detail strong{font-size:20px}
+#right{padding:12px 16px 24px}
+h2{font-size:20px}
+#right>p{color:var(--soft);margin:2px 0 14px}
+table{border-collapse:collapse;width:100%;margin-bottom:18px}
+caption{text-align:left;font-weight:700;padding-bottom:4px}
+th{font-weight:400;text-align:left;color:var(--soft);width:92px;vertical-align:middle;font-size:14px}
+td{padding:2px 0}
+.row{display:flex;flex-wrap:wrap;gap:4px}
+.tile{flex:1 1 70px;max-width:130px;border:2px solid var(--c);padding:4px 6px;text-align:left;font-size:13px;line-height:1.25;background:#fff}
+.tile b{display:block;font-size:14px}
+.tile.full{background:var(--c);color:#fff}.tile.empty{background:var(--c)}.tile.check{border-style:dashed;color:var(--c)}
+.tile.hidden{background:repeating-linear-gradient(45deg,#fff 0 6px,#dfe2e2 6px 12px);border-style:dotted;color:var(--soft)}
+.tile.sel{outline:4px solid var(--blue);outline-offset:1px}
+footer{padding:14px 16px;border-top:1.5px solid var(--line);font-size:14px;color:var(--soft);max-width:110ch}
+a{color:var(--blue)}
+@media(max-width:900px){main{grid-template-columns:1fr}#left{border-right:0;border-bottom:4px solid var(--ink)}#sum{grid-template-columns:1fr 1fr}header p{display:none}}
+</style>
+</head>
+<body>
+<header><svg viewBox="100 98 200 200" aria-hidden="true"><path fill="#15171a" d="M100 98h200v200H100z"/><path fill="#eceeec" d="M129.6 113h8.8v40.3h66v8.7h-66v31.5h66v8.8h-66v31.3h66v8.7h-66v40.7h-8.8z"/><path fill="none" stroke="#eceeec" stroke-width="8.2" d="M268.4 113.5 199 198l69.7 84.5"/><path fill="#ff5a1f" d="M156 168.5h36.7v23H156z"/></svg><h1>Karstos <b>Robotics</b></h1><p id="site"></p></header>
+<dl id="sum"></dl>
+<main>
+  <section id="left">
+    <nav><div class="set" id="cams"></div><div class="set"><button id="vid">Video, people blurred</button><button id="img">Still without people</button></div></nav>
+    <div id="pic"><img alt=""><video muted loop playsinline controls></video><svg></svg></div>
+    <div id="detail" role="status"></div>
+  </section>
+  <section id="right">
+    <h2>Where is it full, where is it empty?</h2>
+    <p>Each box is one storage location. Select one to see it in the picture.</p>
+    <div id="chart"></div>
+    <a href="occupancy.csv" download>Download as a table (CSV)</a>
+  </section>
+</main>
+<footer id="foot"></footer>
+<script src="result.js"></script>
+<script>
+const $=s=>document.querySelector(s),NAME={full:'Full',empty:'Empty',check:'Check',hidden:"Can't see"};
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e};
+const all=RESULT.cameras.flatMap(c=>c.locations.map(l=>({...l,cam:c})));
+let cam=RESULT.cameras[RESULT.cameras.length-1],sel=null,video=false;
+$('#site').textContent=`${RESULT.site}, ${RESULT.cameras.length} cameras, ${all.length} marked locations`;
+for(const[k,n]of[['full','Full'],['empty','Empty'],['check','Check by hand'],['hidden',"Camera can't see it"]]){const d=el('div');d.append(el('dt','',n),el('dd','',all.filter(l=>l.status===k).length));$('#sum').append(d)}
+for(const c of RESULT.cameras){const b=el('button','',c.name);b.onclick=()=>show(c,null);$('#cams').append(b)}
+$('#vid').onclick=()=>{video=true;show(cam,sel)};$('#img').onclick=()=>{video=false;show(cam,sel)};
+for(const c of RESULT.cameras){
+  const t=el('table');t.append(el('caption','',c.name));
+  const groups=new Map();
+  for(const l of c.locations){const k=l.area==='Floor'?'Open floor':`${l.area.replace(' rack','')}, ${l.level.toLowerCase()}`;groups.set(k,[...(groups.get(k)||[]),l])}
+  for(const[k,ls]of groups){
+    const r=el('tr'),th=el('th','',k),td=el('td'),row=el('div','row');th.scope='row';
+    for(const l of ls){const b=el('button','tile '+l.status);b.dataset.id=l.id;b.append(el('b','',NAME[l.status]),l.id+(l.changed?', changed':''));b.onclick=()=>show(c,l.id);row.append(b)}
+    td.append(row);r.append(th,td);t.append(r);
+  }
+  $('#chart').append(t);
+}
+function show(c,id){
+  const other=c!==cam;cam=c;sel=id;
+  [...$('#cams').children].forEach((b,i)=>b.classList.toggle('on',RESULT.cameras[i]===c));
+  $('#vid').classList.toggle('on',video);$('#img').classList.toggle('on',!video);
+  const im=$('#pic img'),v=$('#pic video'),s=$('#pic svg');
+  im.src=`camera_${c.number}.jpg`;im.alt=`${c.name}: storage area without people`;
+  v.hidden=!video;v.style.display=video?'':'none';
+  if(video){if(other||!v.src)v.src=`camera_${c.number}.mp4`;v.play().catch(()=>{});s.style.pointerEvents='none'}else{v.pause();s.style.pointerEvents=''}
+  s.setAttribute('viewBox',`0 0 ${c.width} ${c.height}`);s.replaceChildren();
+  for(const l of [...c.locations].sort((a,b)=>(a.id===id)-(b.id===id))){
+    const p=document.createElementNS('http://www.w3.org/2000/svg','polygon');
+    p.setAttribute('points',l.outline.map(q=>q.join()).join(' '));p.setAttribute('class',l.status+(l.id===id?' sel':''));
+    const t=document.createElementNS('http://www.w3.org/2000/svg','title');t.textContent=`${l.id}: ${NAME[l.status]}`;p.append(t);p.onclick=()=>show(c,l.id);s.append(p);
+  }
+  document.querySelectorAll('.tile').forEach(b=>b.classList.toggle('sel',b.dataset.id===id));
+  const d=$('#detail'),l=c.locations.find(l=>l.id===id);d.replaceChildren();
+  if(!l){d.append(el('strong','',c.name),el('p','',`${c.locations.filter(l=>l.status==='empty').length} empty of ${c.locations.length} locations. Select an outline or a box for details.`));return}
+  d.append(el('strong','',`${l.id}: ${NAME[l.status]}`),el('p','',l.reason+'.'));
+  if(l.status!=='hidden')d.append(el('p','',(l.changed?'It looks different at the end of the video than at the start. ':'No change between the start and the end of the video. ')+(l.hidden_share>.01?`Covered by people or vehicles ${Math.round(100*l.hidden_share)}% of the time.`:'Never covered.')));
+}
+$('#foot').append(el('p','',`Video: ${RESULT.source}. People and everything that moves are blurred. ${RESULT.note}`),el('p','','The check tells whether goods are there, not which goods. A comparison with a warehouse management system needs the customer\'s own data.'));
+show(cam,null);
+</script>
+</body>
+</html>

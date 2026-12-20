@@ -5,3 +5,4 @@ CMakeUserPresets.json
 test_package/build/
 *.ply
 .DS_Store
+__pycache__/
