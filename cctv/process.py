@@ -199,7 +199,7 @@ def process(job):
         rows.append(row)
     np.savez_compressed(out / "cache" / f"goods_{number}.npz", goods=np.packbits(goods, axis=None), shape=goods.shape)
     looks = len(c.boxes)
-    return {"number": number, "name": cam["name"], "width": w, "height": h, "seconds": round(c.frames / c.fps, 1),
+    return {"number": number, "name": cam["name"], "aisle": cam.get("aisle"), "width": w, "height": h, "seconds": round(c.frames / c.fps, 1),
             "people_seen_share": round(sum(bool(b) for b in c.boxes.values()) / looks, 3), "locations": rows}
 
 

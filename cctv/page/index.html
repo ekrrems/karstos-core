@@ -15,7 +15,7 @@ header{background:var(--ink);color:#eceeec;display:flex;align-items:center;gap:1
 header svg{width:62px;height:62px;flex:none}
 h1{font-size:24px;font-weight:800;letter-spacing:-.01em}h1 b{font-weight:400}
 header p{margin-left:auto;text-align:right;font-size:14px}
-#sum{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:4px solid var(--ink)}
+#sum{display:grid;grid-template-columns:repeat(5,1fr);border-bottom:4px solid var(--ink)}
 #sum div{padding:10px 16px}
 #sum dd{font-size:clamp(30px,4vw,52px);font-weight:800;letter-spacing:-.03em;line-height:1.05}
 #sum dt{font-size:14px;color:var(--soft)}
@@ -52,6 +52,10 @@ button:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--blue);outl
 .missing{--c:#b3200e}.unbooked{--c:#ff5a1f}.unknown{--c:#0057b8}.unsure,.narrow{--c:#8a9091}.blocked{--c:#b3200e}
 .note{border:2px dashed var(--blue);color:var(--blue);padding:8px 12px;margin:0 0 14px!important}
 .alarm{fill:#b3200e66;stroke:#b3200e;stroke-width:4}.alarm.narrow{fill:#8a909155;stroke:#555a5f}
+.clear{--c:#0057b8}
+.way{fill:#0057b82e;stroke:#0057b8;stroke-width:2}.way:hover{fill:#0057b84d}.way.sel{fill:#0057b86b;stroke-width:4}
+#pic text.name{font-size:17px;paint-order:stroke;stroke:#15171a;stroke-width:4px;stroke-linejoin:round}
+#find{font:inherit;width:100%;border:2px solid var(--ink);padding:8px 12px;margin-bottom:12px}#find:focus-visible{outline:3px solid var(--blue)}
 #more{color:var(--soft);font-size:14px}
 h2{font-size:20px}
 [data-list]>p{color:var(--soft);margin:2px 0 14px}
@@ -81,6 +85,8 @@ a{color:var(--blue)}
     <div id="detail" role="status"></div>
   </section>
   <section id="right">
+    <input id="find" type="search" aria-label="Search" placeholder="Search: forklift, aisle 4, 2-L-F3, toner">
+    <div id="hits" role="status" hidden></div>
     <div class="set" id="lists"><button data-p="chart">Locations</button><button data-p="wms">System check</button><button data-p="aisles">Aisles</button></div>
     <div data-list="chart"><h2>Where is it full, where is it empty?</h2>
       <p>Each box is one storage location. Select one to see it on the map or in the camera.</p><div id="chart"></div></div>
@@ -97,17 +103,33 @@ const $=s=>document.querySelector(s),NAME={full:'Full',empty:'Empty',check:'Chec
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e};
 const all=RESULT.cameras.flatMap(c=>c.locations.map(l=>({...l,cam:c})));
 const M=RESULT.map,NS='http://www.w3.org/2000/svg',LEVELS=['Floor','Middle','Top'];
-let cam=RESULT.cameras[0],sel=null,view='map',level='Floor',video=false,heat=false,aisle=false,list='chart';
+let cam=RESULT.cameras[0],sel=null,view='map',level='Floor',video=false,heat=false,aisle=true,list='chart',selA=null,jump=null;
 const svg=(t,at,parent)=>{const e=document.createElementNS(NS,t);for(const k in at)e.setAttribute(k,at[k]);parent?.append(e);return e};
 $('#site').textContent=`${RESULT.site}, ${RESULT.cameras.length} cameras, ${all.length} marked locations`;
-for(const[k,n]of[['full','Full'],['empty','Empty'],['check','Check by hand'],['hidden',"Camera can't see it"]]){const d=el('div');d.append(el('dt','',n),el('dd','',all.filter(l=>l.status===k).length));$('#sum').append(d)}
+const bareFloor=l=>l.kind==='floor'&&l.status==='empty',shelves=all.filter(l=>l.kind==='rack'); // bare floor is part of the aisle, not a storage place
+for(const[n,v]of[['full','Shelf places full'],['empty','Shelf places empty'],['check','Check by hand'],['hidden',"Camera can't see it"]].map(([k,n])=>[n,shelves.filter(l=>l.status===k).length]).concat([['Goods in aisles',RESULT.aisles.length]])){const d=el('div');d.append(el('dt','',n),el('dd','',v));$('#sum').append(d)}
 for(const c of RESULT.cameras){const b=el('button','',c.name);b.dataset.v=c.number;$('#tabs').append(b)}
 $('#tabs').onclick=e=>{const v=e.target.dataset.v;if(!v)return;if(v==='map'||v==='3d'||v==='demo')view=v;else{view='cam';cam=RESULT.cameras[v-1]}draw()};
 for(const n of LEVELS){const b=el('button','',n==='Floor'?'Floor level':n+' shelf');b.onclick=()=>{level=n;draw()};$('#levels').append(b)}
 $('#layers').onclick=e=>{const l=e.target.dataset.l;if(l==='heat')heat=!heat;if(l==='aisle')aisle=!aisle;if(l)draw()};
 $('#lists').onclick=e=>{const p=e.target.dataset.p;if(!p)return;list=p;if(p==='aisles'){aisle=true;view='map';level='Floor'}draw()};
+const WAYS=RESULT.layout.aisles,booked=Object.fromEntries((RESULT.wms?.rows||[]).map(r=>[r.id,r.article]));
 const byId=Object.fromEntries(all.map(l=>[l.id,l]));
 const item=(cls,title,text,id)=>{const b=el('button','item '+cls);b.dataset.id=id;b.append(el('b','',title),text);if(byId[id])b.onclick=()=>pick(byId[id].cam,byId[id]);else b.disabled=true;return b};
+const btn=(cls,id,title,text,go)=>{const b=el('button','item '+cls);b.dataset.id=id;b.append(el('b','',title),text);b.onclick=go;return b};
+const width=a=>(a.along==='x'?a.y[1]-a.y[0]:a.x[1]-a.x[0]),inWay=n=>RESULT.aisles.filter(o=>o.aisle===n);
+const wayText=a=>{const g=inWay(a.name);return g.length?g.map(o=>`${o.id} stands in the way for ${o.since}: ${o.free.toFixed(1)} m left.`).join(' '):`${width(a).toFixed(1)} m wide, no goods found in the way.`};
+const wayItem=a=>{const g=inWay(a.name);return btn(g.some(o=>o.blocked)?'blocked':g.length?'narrow':'clear',a.name,a.name+(g.some(o=>o.blocked)?': too narrow':''),wayText(a),()=>pickWay(a.name))};
+const stayItem=(v,t)=>btn('empty','',`${v.name}: ${t.aisle}`,`${t.from.toFixed(1)} to ${t.to.toFixed(1)} s. Show the video.`,()=>{view='demo';jump=t.from;draw()});
+function pickWay(n){selA=n;sel=null;aisle=true;if(!(view==='cam'&&cam.aisles.some(a=>a.name===n))){view='map';level='Floor'}draw()}
+$('#find').oninput=()=>{
+  const words=$('#find').value.toLowerCase().split(/\s+/).filter(Boolean),h=$('#hits');h.hidden=!words.length;h.replaceChildren();draw();if(!words.length)return;
+  const fits=t=>{const have=t.toLowerCase().split(/[\s,:]+/);return words.every(w=>have.some(x=>/^\d+$/.test(w)?x===w||x.startsWith(w+'-'):x.startsWith(w)))},hits=[];
+  for(const a of WAYS)if(fits(a.name))hits.push(wayItem(a));
+  for(const v of RESULT.vehicles)for(const t of v.visits)if(fits(`${v.name} ${t.aisle}`))hits.push(stayItem(v,t));
+  for(const l of all)if(!bareFloor(l)&&fits(`${l.id} ${l.aisle||''} ${NAME[l.status]} ${l.kind==='rack'?'shelf':'floor'} ${booked[l.id]?.replace(/^\d+ x /,'')||''}`))hits.push(btn(l.status,l.id,`${l.id}: ${NAME[l.status]}`,[l.aisle,booked[l.id]&&`booked: ${booked[l.id]}${RESULT.wms.demo?' (made up)':''}`].filter(Boolean).join(', '),()=>pick(l.cam,l)));
+  h.append(el('h2','',hits.length?`${hits.length} found`:'Nothing found'),...hits);if(!hits.length)h.append(el('p','','Try forklift, an aisle, a location or an article.'));
+};
 (function lists(){
   const w=$('[data-list=wms]'),W=RESULT.wms;
   if(!W)w.append(el('h2','','System check'),el('p','','No export of the warehouse management system was given. Add one with --wms file.csv.'));
@@ -121,16 +143,17 @@ const item=(cls,title,text,id)=>{const b=el('button','item '+cls);b.dataset.id=i
     w.append(el('p','',`${ok} locations agree. ${un} could not be confirmed by a camera.`));
     $('#dl').append(', ');const a=el('a','','differences');a.href='wms_differences.csv';a.download='';$('#dl').append(a);
   }
-  const s=$('[data-list=aisles]'),A=RESULT.aisles,bad=A.filter(o=>o.blocked);
+  const s=$('[data-list=aisles]'),A=RESULT.aisles,bad=WAYS.filter(a=>A.some(o=>o.blocked&&o.aisle===a.name));
   $('#lists [data-p=aisles]').textContent=`Aisles (${bad.length})`;
-  s.append(el('h2','',bad.length?`${bad.length} aisle${bad.length>1?'s':''} too narrow`:'All aisles are wide enough'),el('p','',`Goods standing in an aisle. An alert means less than ${RESULT.layout.needed_width.toFixed(1)} m is left to pass.`));
-  for(const o of A)s.append(item(o.blocked?'blocked':'narrow',`${o.aisle}: ${o.free.toFixed(1)} of ${o.width.toFixed(1)} m free`,`${o.id} stands in the aisle, for ${o.since}.${o.blocked?' Too narrow.':' Still enough room.'}`,o.id));
+  s.append(el('h2','',bad.length?`${bad.length} aisle${bad.length>1?'s':''} too narrow`:'All aisles are wide enough'),el('p','',`Select an aisle to see it on the map. An alert means less than ${RESULT.layout.needed_width.toFixed(1)} m is left to pass.`));
+  for(const a of WAYS)s.append(wayItem(a));
+  for(const v of RESULT.vehicles){s.append(el('h2','',`${v.name}: where it was`));for(const t of v.visits)s.append(stayItem(v,t))}
 })();
 $('#vid').onclick=()=>{video=true;draw()};$('#img').onclick=()=>{video=false;draw()};
 for(const c of RESULT.cameras){
-  const t=el('table');t.append(el('caption','',c.name));
+  const t=el('table');t.append(el('caption','',`${c.aisle}, seen by ${c.name}`));
   const groups=new Map();
-  for(const l of c.locations){const k=l.area==='Floor'?'Open floor':`${l.area.replace(' rack','')}, ${l.level.toLowerCase()}`;groups.set(k,[...(groups.get(k)||[]),l])}
+  for(const l of c.locations){if(bareFloor(l))continue;const k=l.area==='Floor'?'In the aisle':`${l.area.replace(' rack','')}, ${l.level.toLowerCase()}`;groups.set(k,[...(groups.get(k)||[]),l])}
   for(const[k,ls]of groups){
     const r=el('tr'),th=el('th','',k),td=el('td'),row=el('div','row');th.scope='row';
     for(const l of ls){const b=el('button','tile '+l.status);b.dataset.id=l.id;b.append(el('b','',NAME[l.status]),l.id+(l.changed?', changed':''));b.onclick=()=>pick(c,l);row.append(b)}
@@ -139,7 +162,7 @@ for(const c of RESULT.cameras){
   $('#chart').append(t);
 }
 function pick(c,l){
-  sel=l.id;
+  sel=l.id;selA=null;
   if(view==='cam'||!l.middle){view='cam';cam=c}else{level=l.level;if(view==='demo')view='map'}
   draw();
 }
@@ -147,20 +170,22 @@ function draw(){
   const isCam=view==='cam',im=$('#pic img'),v=$('#pic video'),s=$('#pic svg');
   document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===(isCam?String(cam.number):view)));
   [...$('#levels').children].forEach((b,i)=>b.classList.toggle('on',LEVELS[i]===level));
-  $('#levels').hidden=$('#layers').hidden=view!=='map';$('#layers [data-l=heat]').classList.toggle('on',heat);$('#layers [data-l=aisle]').classList.toggle('on',aisle);
-  document.querySelectorAll('#lists button').forEach(b=>b.classList.toggle('on',b.dataset.p===list));document.querySelectorAll('[data-list]').forEach(d=>d.hidden=d.dataset.list!==list);
+  $('#levels').hidden=$('#layers [data-l=heat]').hidden=view!=='map';$('#layers').hidden=!isCam&&view!=='map';$('#layers [data-l=heat]').classList.toggle('on',heat);$('#layers [data-l=aisle]').classList.toggle('on',aisle);
+  document.querySelectorAll('#lists button').forEach(b=>b.classList.toggle('on',b.dataset.p===list));const seek=!$('#hits').hidden;$('#lists').hidden=seek;document.querySelectorAll('[data-list]').forEach(d=>d.hidden=seek||d.dataset.list!==list);
   $('#kind').hidden=!isCam;$('#vid').classList.toggle('on',video);$('#img').classList.toggle('on',!video);
   const demo=view==='demo',film=demo||(isCam&&video);im.hidden=!isCam||video;v.hidden=!film;$('#pic').classList.toggle('wide',demo);$('#pic').style.background=view==='map'?'#fff':'';$('#gl').hidden=$('#hint').hidden=view!=='3d';s.style.display=view==='3d'||film?'none':'';
-  if(film){const f=demo?'demo.mp4':`camera_${cam.number}.mp4`;if(!v.src.endsWith(f))v.src=f;v.play().catch(()=>{})}else v.pause();
+  if(film){const f=demo?'demo.mp4':`camera_${cam.number}.mp4`;if(!v.src.endsWith(f))v.src=f;if(jump!==null){const t=jump;jump=null;if(v.readyState)v.currentTime=t;else v.addEventListener('loadedmetadata',()=>v.currentTime=t,{once:true})}v.play().catch(()=>{})}else v.pause();
   s.replaceChildren();
   if(isCam){
     im.src=`camera_${cam.number}.jpg`;im.alt=`${cam.name}: storage area without people`;
     s.setAttribute('viewBox',`0 0 ${cam.width} ${cam.height}`);
+    if(aisle)for(const a of cam.aisles){const p=svg('path',{d:a.shape.map(q=>'M'+q.map(b=>b.join()).join('L')+'Z').join(''),class:'way'+(a.name===selA?' sel':'')},s);svg('title',{},p).textContent=a.name;p.onclick=()=>pickWay(a.name)}
     for(const l of cam.locations){
-      if(!l.shape.length)continue;
+      if(!l.shape.length||(bareFloor(l)&&l.id!==sel))continue;
       const p=svg('path',{d:l.shape.map(q=>'M'+q.map(a=>a.join()).join('L')+'Z').join(''),class:`shape ${l.status}${l.id===sel?' sel':''}`},s);
       svg('title',{},p).textContent=`${l.id}: ${NAME[l.status]}`;p.onclick=()=>pick(cam,l);
     }
+    if(aisle)for(const a of cam.aisles)if(a.label)svg('text',{x:a.label[0],y:a.label[1],class:'name',style:'font-size:38px;stroke-width:8px'},s).textContent=a.name;
   }else if(view==='map')drawMap(s);
   document.querySelectorAll('.tile,.item').forEach(b=>b.classList.toggle('sel',b.dataset.id===sel));
   detail();
@@ -170,20 +195,27 @@ function drawMap(s){
   const X=x=>100*(x-M.x0),Y=y=>100*(M.y1-y),W=X(M.x1),H=Y(M.y0),pts=q=>q.map(a=>X(a[0])+','+Y(a[1])).join(' ');
   s.setAttribute('viewBox',`0 0 ${W} ${H}`);svg('rect',{width:W,height:H,fill:'#fff'},s);svg('image',{href:'floor.jpg',width:W,height:H},s);
   if(heat)svg('image',{href:'heat.png',width:W,height:H},s);
-  if(aisle)for(const a of RESULT.layout.aisles)svg('rect',{x:X(a.x[0]),y:Y(a.y[1]),width:100*(a.x[1]-a.x[0]),height:100*(a.y[1]-a.y[0]),fill:'#0057b814',stroke:'#0057b8','stroke-dasharray':'12 8','stroke-width':2,'vector-effect':'non-scaling-stroke','pointer-events':'none'},s);
+  if(aisle)for(const a of RESULT.layout.aisles){const p=svg('rect',{x:X(a.x[0]),y:Y(a.y[1]),width:100*(a.x[1]-a.x[0]),height:100*(a.y[1]-a.y[0]),class:'way'+(a.name===selA?' sel':''),'vector-effect':'non-scaling-stroke'},s);p.style.cursor='pointer';svg('title',{},p).textContent=a.name;p.onclick=()=>pickWay(a.name)}
   for(const c of RESULT.cameras){const[x,y]=c.position,R=4,a=c.heading,h=c.half_view;svg('polygon',{class:'cone',points:pts([[x,y],...[-1,-.5,0,.5,1].map(k=>[x+R*Math.cos(a+k*h),y+R*Math.sin(a+k*h)])])},s)}
   for(const l of [...all].sort((a,b)=>(a.id===sel)-(b.id===sel))){
-    if(!l.plan||l.level!==level||l.leads===false||(heat&&l.status==='empty'))continue;
+    if(!l.plan||l.level!==level||l.leads===false||(bareFloor(l)&&l.id!==sel))continue;
     const p=svg('polygon',{points:pts(l.plan),class:`shape onmap ${l.status}${l.id===sel?' sel':''}`},s);
     svg('title',{},p).textContent=`${l.id}: ${NAME[l.status]}`;p.onclick=()=>pick(l.cam,l);
   }
   if(aisle&&level==='Floor')for(const o of RESULT.aisles){const[x0,x1,y0,y1]=o.box,p=svg('rect',{x:X(x0),y:Y(y1),width:100*(x1-x0),height:100*(y1-y0),class:'alarm'+(o.blocked?'':' narrow')},s);svg('title',{},p).textContent=`${o.aisle}: ${o.free} m free`;p.onclick=()=>pick(byId[o.id].cam,byId[o.id])}
   for(const c of RESULT.cameras){const g=svg('g',{transform:`translate(${X(c.position[0])} ${Y(c.position[1])}) scale(${W/900})`},s);svg('circle',{r:13,class:'eye'},g);svg('text',{},g).textContent=c.number;g.style.cursor='pointer';g.onclick=()=>{view='cam';cam=c;draw()};svg('title',{},g).textContent='Open '+c.name}
+  if(aisle)for(const a of WAYS)svg('text',{x:X(a.along==='x'&&a.name!=='Crossing'?a.x[0]+.3*(a.x[1]-a.x[0]):(a.x[0]+a.x[1])/2),y:Y(a.along==='x'?(a.y[0]+a.y[1])/2:a.y[0]+.6*(a.y[1]-a.y[0])),class:'name',style:`font-size:${19*W/900}px;stroke-width:${4*W/900}px`},s).textContent=a.name;
   const bar=svg('g',{transform:`translate(${W-230} ${H-40})`},s);svg('path',{d:'M0 0V14H200V0',fill:'none',stroke:'#15171a','stroke-width':2,'vector-effect':'non-scaling-stroke'},bar);const t=svg('text',{x:100,y:-12,style:`fill:#15171a;font-size:${13*W/900}px`},bar);t.textContent='2 m';
 }
 function detail(){
   const d=$('#detail'),l=all.find(l=>l.id===sel);d.replaceChildren();
-  if(!l){d.append(el('strong','',view==='cam'?cam.name:view==='demo'?'Who moves where':'All cameras together'),el('p','',view==='cam'?`${cam.locations.filter(l=>l.status==='empty').length} empty of ${cam.locations.length} locations. Select a shape or a box for details.`:view==='demo'?'People and the forklift are found in every camera and placed on one floor plan. People are only dots for the moment: nobody is numbered, followed or identified.':heat&&view==='map'?`Heat map: where people and the forklift were during these ${RESULT.traffic.seconds.toFixed(0)} seconds. Stronger color means more time.`:view==='3d'?'Racks are drawn from their measured position. Goods are cut out of the camera pictures and placed on them. Only marked locations are shown, so a gap is not always empty.':'Built from the four fixed cameras. Select a shape, a box, or a camera.'));return}
+  if(selA&&view!=='3d'&&view!=='demo'){
+    const a=WAYS.find(a=>a.name===selA),mine=shelves.filter(l=>l.aisle===selA),stays=RESULT.vehicles.flatMap(v=>v.visits.filter(t=>t.aisle===selA).map(t=>`${t.from.toFixed(1)} to ${t.to.toFixed(1)} s`)),what=mine.filter(l=>booked[l.id]).map(l=>`${l.id} ${booked[l.id]}`);
+    d.append(el('strong','',selA),el('p','',wayText(a)+(RESULT.vehicles.length?stays.length?` Forklift there: ${stays.join(', ')}.`:' The forklift was not there.':'')));
+    if(mine.length)d.append(el('p','',`${mine.length} shelf places: ${['full','empty','check','hidden'].map(k=>[mine.filter(l=>l.status===k).length,{full:'full',empty:'empty',check:'to check by hand',hidden:"the camera can't see"}[k]]).filter(x=>x[0]).map(x=>x.join(' ')).join(', ')}.`));
+    if(what.length)d.append(el('p','',`Booked there${RESULT.wms.demo?' (made-up data)':''}: ${what.join(', ')}.`));
+    return}
+  if(!l){d.append(el('strong','',view==='cam'?cam.name:view==='demo'?'Who moves where':'All cameras together'),el('p','',view==='cam'?`Looks along ${cam.aisle}. Select an aisle, a shape or a box for details.`:view==='demo'?'People and the forklift are found in every camera and placed on one floor plan. People are only dots for the moment: nobody is numbered, followed or identified.':heat&&view==='map'?`Heat map: where people and the forklift were during these ${RESULT.traffic.seconds.toFixed(0)} seconds. Stronger color means more time.`:view==='3d'?'Racks are drawn from their measured position. Goods are cut out of the camera pictures and placed on them. Only marked locations are shown, so a gap is not always empty.':'Built from the four fixed cameras. Select a shape, a box, or a camera.'));return}
   d.append(el('strong','',`${l.id}: ${NAME[l.status]}`),el('p','',l.reason+'.'));
   if(l.status!=='hidden')d.append(el('p','',(l.changed?'It looks different at the end of the video than at the start. ':'No change during the video. ')+(l.hidden_share>.01?`Covered by people or vehicles ${Math.round(100*l.hidden_share)}% of the time. `:'')+(l.also.length?`Also seen as ${l.also.join(', ')}.`:'')));
 }

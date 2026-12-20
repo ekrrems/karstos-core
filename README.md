@@ -157,6 +157,10 @@ scripts/           build, lock, brew build, demo, live simulator, video -> datas
 4. **Pallet/label detection** -> slot table -> WMS comparison report.
 5. **GTSAM backend** (custom factors, incremental iSAM2) behind the same `bundle.hpp` interface.
 
-## Licenses of dependencies
+## License
+
+Proprietary, all rights reserved: see [LICENSE](LICENSE). Third-party parts keep their own licenses: see [THIRD_PARTY.md](THIRD_PARTY.md).
+
+### Dependencies of the C++ core
 
 OpenCV (Apache 2.0), Ceres (BSD), Eigen (MPL2, header-only use). All fine for a closed commercial product; keep their notices. SIFT's patent expired in 2020.

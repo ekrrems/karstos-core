@@ -10,7 +10,7 @@ bash scripts/run_cctv.sh      # needs ffmpeg; downloads the demo videos and mode
 
 Results in `out/cctv/<site>/`:
 
-- `index.html`: the page with the floor plan, heat map, 3D view, movement demo, every camera, the system check and the aisles
+- `index.html`: the page with a search (forklift, aisle, location, article), the floor plan, heat map, 3D view, movement demo, every camera, the system check and the aisles
 - `occupancy.csv`: one row per location, with its status and its place in meters
 - `wms_differences.csv`: where the cameras and the warehouse system disagree
 - `demo.mp4`, `demo.gif`: four cameras next to the shared floor plan
@@ -27,7 +27,7 @@ Results in `out/cctv/<site>/`:
    - outlines the goods (SAM 2.1) and flags locations that changed during the video.
 4. **`site_map.py`** puts everything on one floor plan and into one 3D view. The calibration says where each camera hangs. Racks are drawn from their measured position, and goods are placed on the rack front where the rays through their pixels meet it (`racks.py`), so no depth has to be guessed there. Estimated depth (Depth Anything V2, `depth.py`) is only used close to the floor, where the visible floor fixes the scale.
 5. **`track.py`** finds people and the forklift on that plan. The camera with the closest, clearest view has the most weight. People are only places at one moment: they are not numbered, followed or linked over time. The forklift is followed, its position tells the other cameras what to cut out, and outlines that do not match what moves are rejected. Also makes the heat map.
-6. **`report.py`** compares with the warehouse system and checks the aisles.
+6. **`report.py`** compares with the warehouse system, checks the aisles and says which aisle the forklift was in, and when.
 7. **`demo.py`** renders the demo video and the GIF.
 
 `sites/<site>.json` holds the rough outline of each location per camera, drawn by hand once. `plan` holds racks, aisles and the width a vehicle needs, in meters. `blocked` marks what a camera cannot see; `privacy_zones` are always blurred strongly.
@@ -39,7 +39,7 @@ Results in `out/cctv/<site>/`:
 - **Racks:** "full" works on the clearly visible slots. **"Empty" is not proven for racks:** no slot in these videos is completely empty.
 - **Changes:** none found; no goods are put away during this minute.
 - **Floor plan:** floor heights are right to about 3 cm, rack feet seen by different cameras agree to about 20 cm. Only marked locations are drawn, so a gap in the 3D view is not always empty. Goods behind other goods are missing, and the depth of a pallet is assumed (1 m).
-- **Aisles:** one alert, a pallet that leaves about 1.6 m in the cross aisle. The needed width of 2.0 m is our assumption.
+- **Aisles:** one alert, a pallet that leaves about 1.6 m in Aisle 1. The needed width of 2.0 m and the aisle numbers are ours. Only goods at marked places count as standing in the way; something new elsewhere on the floor is not reported yet.
 - **Heat map:** one minute is far too short to say anything about the warehouse. It shows the function.
 - **Forklift:** one at a time. More than one moving vehicle stops with a message.
 
@@ -59,6 +59,20 @@ The file needs the columns `location` and `occupied` (yes or no); `article` and 
 | there, but not booked | system: empty, camera: goods |
 | not in the system | goods in an area the system does not know, such as a pallet in an aisle |
 | not confirmed | the camera cannot tell; never counted as a difference |
+
+## Speed
+
+Per camera picture with people in it, on an Apple M4, processor only (`benchmark.py`):
+
+| Step | Time |
+|---|---|
+| find people: whole picture and 6 enlarged parts | 0.85 s (whole picture only: 0.12 s, misses people far away) |
+| shapes with SAM 2.1 | 0.66 s |
+| blur | 0.04 s |
+| **together** | **about 1.6 s** |
+| full or empty, per location, only needed now and then | 0.05 s |
+
+Four cameras at five pictures per second would need 20 pictures per second; this does 0.6. So it works on recordings, not live.
 
 ## What it does not do
 

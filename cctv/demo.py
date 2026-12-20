@@ -81,11 +81,16 @@ class Scene:
                 if l["plan"] and l["level"] == "Floor" and l["status"] != "empty" and l.get("leads", True):
                     cv2.fillPoly(soft, [np.array([self.xy(p) for p in l["plan"]])], INK, cv2.LINE_AA)
         img = cv2.addWeighted(soft, 0.45, img, 0.55, 0)
+        for a in self.result["layout"]["aisles"]:
+            p = self.xy((a["x"][0] + 0.25 * (a["x"][1] - a["x"][0]), np.mean(a["y"])) if a["along"] == "x" else (np.mean(a["x"]), a["y"][0] + 0.6 * (a["y"][1] - a["y"][0])))
+            cv2.rectangle(img, self.xy((a["x"][0], a["y"][1])), self.xy((a["x"][1], a["y"][0])), PERSON, 1, cv2.LINE_AA)
+            if a["name"].startswith("Aisle"):
+                text(img, a["name"], p, 17, INK, 700, True)
         for o in self.result["aisles"]:
             if o["blocked"]:
                 (x0, y0), (x1, y1) = self.xy((o["box"][0], o["box"][3])), self.xy((o["box"][1], o["box"][2]))
                 cv2.rectangle(img, (x0, y0), (x1, y1), ALARM, 3, cv2.LINE_AA)
-                tag(img, f"Aisle: {o['free']:.1f} m left", (x0 + x1) / 2, y1 + 26, ALARM)
+                tag(img, f"{o['free']:.1f} m left", (x0 + x1) / 2, y1 + 26, ALARM)
         for c in self.result["cameras"]:
             p = self.xy(c["position"])
             cv2.circle(img, p, 13, INK, -1, cv2.LINE_AA)
@@ -98,6 +103,14 @@ class Scene:
             return None
         a, b = int(i), min(int(i) + 1, len(k["path"]) - 1)
         return np.array(k["path"][a]) * (1 - (i - a)) + np.array(k["path"][b]) * (i - a)
+
+    def car_name(self, t):
+        """Where the forklift is right now, in words, or None."""
+        for v in self.result["vehicles"]:
+            for s in v["visits"]:
+                if s["from"] <= t / self.rate < s["to"]:
+                    return f"{v['name']}, {s['aisle']}"
+        return None
 
     def map_panel(self, t):
         img = self.plan.copy()
@@ -120,7 +133,7 @@ class Scene:
                 q = self.xy(p)
                 cv2.circle(img, q, 20, (255, 255, 255), -1, cv2.LINE_AA)
                 cv2.circle(img, q, 17, ORANGE, -1, cv2.LINE_AA)
-                tag(img, "Forklift", q[0], q[1] - 20, ORANGE)
+                tag(img, self.car_name(t) or "Forklift", q[0], q[1] - 20, ORANGE)
         return img, len(here), sum(p is not None for _, p in cars)
 
     # ---------- cameras ----------
@@ -155,7 +168,7 @@ class Scene:
                     mark = (x + bw / 2, y)
         out = cv2.resize(out, TILE, interpolation=cv2.INTER_AREA)
         if mark:
-            tag(out, "Forklift", mark[0] * TILE[0] / w, mark[1] * TILE[0] / w - 3, ORANGE)
+            tag(out, self.car_name(t) or "Forklift", mark[0] * TILE[0] / w, mark[1] * TILE[0] / w - 3, ORANGE)
         cv2.rectangle(out, (0, 0), (92, 26), INK, -1)
         text(out, cam["name"], (9, 19), 16, PAPER, 700)
         return out
@@ -174,7 +187,7 @@ def main():
                             "-i", "-", "-c:v", "libx264", "-crf", "21", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(target)],
                            stdin=subprocess.PIPE)
     n = 0
-    status = [l["status"] for c in s.result["cameras"] for l in c["locations"]]
+    status = [l["status"] for c in s.result["cameras"] for l in c["locations"] if l["kind"] == "rack"]
     while True:
         frames = [c.read() for c in caps]
         if not all(ok for ok, _ in frames):
@@ -189,9 +202,9 @@ def main():
         img[HEAD:HEAD + PLAN[1], x:x + PLAN[0]] = panel
         logo(img, 4, 4, 64)
         text(img, "Karstos Robotics", (82, 46), 30, PAPER, 700)
-        counts = f"{people} {'person' if people == 1 else 'people'} in view" + ("    Forklift moving" if cars else "")
+        counts = f"{people} {'person' if people == 1 else 'people'} in view" + (f"    {s.car_name(t) or 'Forklift'}" if cars else "")
         text(img, counts, (560, 46), 26, PAPER, 600)
-        text(img, f"{status.count('full')} locations full    {status.count('empty')} empty", (1080, 46), 26, PAPER, 600)
+        text(img, f"{status.count('full')} of {len(status)} shelf places full", (1080, 46), 26, PAPER, 600)
         text(img, f"{n / FPS:04.1f} s", (W - 110, 46), 26, PAPER, 600)
         y = H - 24
         text(img, "One floor plan from four fixed cameras. People are blurred, not numbered and not followed.", (16, y), 18, PAPER)

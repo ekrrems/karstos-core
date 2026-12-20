@@ -38,6 +38,34 @@ def bilinear(img, u, v):
     return ((1 - b) * ((1 - a) * img[y, x] + a * img[y, x + 1]) + b * ((1 - a) * img[y + 1, x] + a * img[y + 1, x + 1])).astype(np.uint8)
 
 
+def aisle_shapes(c, aisles):
+    """The visible floor of every aisle in one camera picture: the known aisle borders laid over the picture, without
+    the racks and goods in front of them."""
+    h, w = c["depth"].shape
+    ray, cal = c["cal"].rays(w, h), c["cal"]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        far = np.where(ray[..., 2] < -0.02, -cal.center[2] / ray[..., 2], np.nan)
+    x, y = cal.center[0] + far * ray[..., 0], cal.center[1] + far * ray[..., 1]
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
+    bare = c["floor"].astype(np.uint8)
+    for l, m in zip(c["info"]["locations"], c["goods"]):
+        bare[m] = l["kind"] == "floor" and l["status"] == "empty"
+    bare = cv2.morphologyEx(cv2.morphologyEx(bare, cv2.MORPH_CLOSE, k), cv2.MORPH_OPEN, k)
+    out = []
+    for a in aisles:
+        m = bare * ((x > a["x"][0]) & (x < a["x"][1]) & (y > a["y"][0]) & (y < a["y"][1]) & (far < REACH + 3)).astype(np.uint8)
+        edges, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        edges = [e for e in edges if cv2.contourArea(e) > max(1500, 0.08 * m.sum())]
+        if not edges:
+            continue
+        m[:] = 0
+        cv2.drawContours(m, edges, -1, 1, -1)
+        room = cv2.distanceTransform(cv2.copyMakeBorder(m, 1, 1, 1, 1, cv2.BORDER_CONSTANT), cv2.DIST_L2, 5)[1:-1, 1:-1]
+        r, col = np.unravel_index(room.argmax(), m.shape)
+        out.append({"name": a["name"], "label": [int(col), int(r)] if room.max() > 25 else None, "shape": [cv2.approxPolyDP(e, 2, True)[:, 0].tolist() for e in edges]})
+    return out
+
+
 def footprint(points):
     """Outline on the floor plan of the visible surface, without the stray 5 % at each end, and a middle point."""
     lo, hi = np.percentile(points, [5, 95], axis=0)
@@ -156,6 +184,8 @@ def main():
 
     result["map"] = {"x0": float(x0), "y0": float(y0), "x1": float(x0 + W / PX), "y1": float(y0 + H / PX)}
     result["layout"] = layout
+    for c in cams:
+        c["info"]["aisles"] = aisle_shapes(c, layout["aisles"])
 
     # goods as clean boxes: racks from the known fronts, floor goods from the closest camera that sees them
     boxes = []

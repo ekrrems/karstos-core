@@ -66,6 +66,30 @@ def aisles(plan, locations):
     return sorted(out, key=lambda o: o["free"])
 
 
+def aisle_at(plan, p):
+    """Name of the aisle at a place on the floor plan, or None."""
+    return next((a["name"] for a in plan["aisles"] if a["x"][0] <= p[0] < a["x"][1] and a["y"][0] <= p[1] < a["y"][1]), None)
+
+
+def visits(plan, start, path, rate, shortest=0.6):
+    """Which aisle was a vehicle in, from when to when? Times in seconds. A stay shorter than `shortest` is only the
+    position wavering at a border and counts to the stay before it."""
+    runs = []
+    for i, p in enumerate(path):
+        name = aisle_at(plan, p)
+        if runs and runs[-1][0] == name:
+            runs[-1][2] = i + 1
+        else:
+            runs.append([name, i, i + 1])
+    out = []
+    for name, a, b in runs:
+        if out and (name == out[-1][0] or (b - a) / rate < shortest):
+            out[-1][2] = b
+        else:
+            out.append([name, a, b])
+    return [{"aisle": n or "outside the aisles", "from": round((start + a) / rate, 1), "to": round((start + b) / rate, 1)} for n, a, b in out]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--wms", help="CSV export; without it the comparison is left out")
@@ -79,14 +103,18 @@ def main():
     seconds = result["cameras"][0]["seconds"]
     result["aisles"] = [dict(o, since=f"the whole video ({seconds:.0f} s)") for o in aisles(result["layout"], every)]
     result["wms"] = {"demo": a.wms_demo, "rows": compare(every, read_wms(a.wms))} if a.wms else None
+    for c in result["cameras"]:
+        for l in c["locations"]:  # shelves belong to the aisle their camera looks along, goods on the floor to where they stand
+            l["aisle"] = c["aisle"] if l["kind"] == "rack" else l["middle"] and aisle_at(result["layout"], l["middle"])
+    result["vehicles"] = [{"name": "Forklift", "visits": visits(result["layout"], v["start"], v["path"], tracks["looks_per_second"])} for v in tracks["vehicles"]]
     result["traffic"] = {"seconds": seconds, "most_people": max(map(len, tracks["people"])), "vehicles": len(tracks["vehicles"])}
     (out / "result.js").write_text("const RESULT = " + json.dumps(result) + ";\n")
     with open(out / "occupancy.csv", "w", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["location", "camera", "area", "level", "status", "changed_during_video", "hidden_share", "x_m", "y_m", "height_m", "also_seen_as", "reason"])
+        w.writerow(["location", "camera", "aisle", "area", "level", "status", "changed_during_video", "hidden_share", "x_m", "y_m", "height_m", "also_seen_as", "reason"])
         for c in result["cameras"]:
             for l in c["locations"]:
-                w.writerow([l["id"], c["name"], l["area"], l["level"], l["status"], l["changed"], l["hidden_share"], *(l["middle"] or ["", "", ""]), " ".join(l["also"]), l["reason"]])
+                w.writerow([l["id"], c["name"], l["aisle"] or "", l["area"], l["level"], l["status"], l["changed"], l["hidden_share"], *(l["middle"] or ["", "", ""]), " ".join(l["also"]), l["reason"]])
     if result["wms"]:
         with open(out / "wms_differences.csv", "w", newline="") as f:
             w = csv.writer(f)
@@ -99,6 +127,8 @@ def main():
                 print(f"  {r['id']}: {r['note']}")
     for o in result["aisles"]:
         print(f"{'BLOCKED' if o['blocked'] else 'narrower'}: {o['id']} in {o['aisle']}, {o['free']} of {o['width']} m free")
+    for v in result["vehicles"]:
+        print(v["name"] + ":", ", ".join(f"{s['aisle']} {s['from']}-{s['to']} s" for s in v["visits"]))
     shutil.copy(Path(__file__).parent / "page" / "index.html", out / "index.html")
 
 
