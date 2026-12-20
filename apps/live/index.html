@@ -6,7 +6,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='100 98 200 200'%3E%3Cpath fill='%2315171a' d='M100 98h200v200H100z'/%3E%3Cpath fill='%23eceeec' d='M129.600 113h8.800v40.300h66v8.700h-66v31.500h66v8.800h-66v31.300h66v8.700h-66v40.700h-8.800z'/%3E%3Cpath fill='none' stroke='%23eceeec' stroke-width='8.2' d='M268.400 113.500 199 198l69.700 84.500'/%3E%3Cpath fill='%23ff5a1f' d='M156 168.500h36.700v23H156z'/%3E%3C/svg%3E">
 <title>Karstos Robotics: live mapping</title>
 <style>
-/* Shared structure. Below 900px every design is one scrolling column. */
+/* Layout: one scrolling column below 900px */
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.35 var(--font)}
@@ -47,7 +47,7 @@ button:disabled{opacity:.5;cursor:default}
 #done{position:absolute;left:12px;top:12px;max-width:min(620px,calc(100% - 24px));max-height:80%;overflow:auto;padding:16px;background:var(--paper);border:1.5px solid var(--edge);z-index:2}
 #done pre{font:13px/1.45 ui-monospace,Menlo,monospace;white-space:pre-wrap;margin:0 0 12px}
 
-/* Karstos colors from the logo: near-black, off-white, orange. Sign-sized numbers, white working areas */
+/* Colors of the logo */
 :root{--font:"Helvetica Neue",Helvetica,Arial,sans-serif;--bg:#15171a;--paper:#fff;--ink:#15171a;--soft:#555a5f;--edge:#15171a;--hover:#e9eaea;--on:#ff5a1f;--onInk:#15171a;--focus:#0057b8;--ok:#15171a;--bad:#b3200e;--cctv:#0057b8}
 header{color:#eceeec}
 header button{border-color:#15171a;margin-left:0;font-weight:700}
@@ -61,19 +61,19 @@ h1 svg{width:62px;height:62px;display:block}
 #stats .main dd{font-size:34px;font-weight:800;letter-spacing:-.03em;line-height:1.05}
 
 @media(min-width:900px){
-  body{height:100vh;overflow:hidden;display:grid}
-  aside{display:contents}
-  header{grid-area:head;flex-wrap:nowrap}.set{flex-wrap:nowrap;flex:none}h1{flex:none}
-  #camfig{grid-area:cam}#stats{grid-area:stats}#mapbox{grid-area:map;height:auto;min-height:0}#view{grid-area:view;height:auto;min-height:0}
+	body{height:100vh;overflow:hidden;display:grid}
+	aside{display:contents}
+	header{grid-area:head;flex-wrap:nowrap}.set{flex-wrap:nowrap;flex:none}h1{flex:none}
+	#camfig{grid-area:cam}#stats{grid-area:stats}#mapbox{grid-area:map;height:auto;min-height:0}#view{grid-area:view;height:auto;min-height:0}
 
 
 
-  body{gap:4px;grid-template:"head head" auto "stats stats" auto "view cam" minmax(0,1.1fr) "view map" minmax(0,1fr)/minmax(0,2fr) minmax(0,1fr)}
-  #stats{display:grid;grid-template-columns:1.25fr 1.35fr 1.35fr 1.2fr 1fr 1fr 1fr;padding:10px 14px 9px}
-  #stats .main dd{font-size:clamp(26px,3.2vw,48px)}
-  #camfig{min-height:0}
-  #camfig h2{position:absolute;z-index:1;background:var(--paper)}
-  #cam{height:100%;aspect-ratio:auto}
+	body{gap:4px;grid-template:"head head" auto "stats stats" auto "view cam" minmax(0,1.1fr) "view map" minmax(0,1fr)/minmax(0,2fr) minmax(0,1fr)}
+	#stats{display:grid;grid-template-columns:1.25fr 1.35fr 1.35fr 1.2fr 1fr 1fr 1fr;padding:10px 14px 9px}
+	#stats .main dd{font-size:clamp(26px,3.2vw,48px)}
+	#camfig{min-height:0}
+	#camfig h2{position:absolute;z-index:1;background:var(--paper)}
+	#cam{height:100%;aspect-ratio:auto}
 
 }
 @media(min-width:900px) and (max-width:1180px){button{padding:6px 9px}header{gap:8px 10px}#stats dt{font-size:12px}#stats dd{font-size:17px}}
@@ -81,274 +81,273 @@ h1 svg{width:62px;height:62px;display:block}
 </head>
 <body>
 <header>
-  <h1><svg viewBox="100 98 200 200" aria-hidden="true"><path fill="#15171a" d="M100 98h200v200H100z"/><path fill="#eceeec" d="M129.6 113h8.8v40.3h66v8.7h-66v31.5h66v8.8h-66v31.3h66v8.7h-66v40.7h-8.8z"/><path fill="none" stroke="#eceeec" stroke-width="8.2" d="M268.4 113.5 199 198l69.7 84.5"/><path fill="#ff5a1f" d="M156 168.5h36.7v23H156z"/></svg><span>Karstos <b>Robotics</b></span></h1>
-  <div class="set"><button id="auto">Autopilot</button><button id="pause">Pause</button></div>
-  <div class="set"><button id="save">Save PLY</button><button id="finish">Finish</button><button id="reset">Reset</button></div>
-  <span id="msg" role="status"></span>
+	<h1><svg viewBox="100 98 200 200" aria-hidden="true"><path fill="#15171a" d="M100 98h200v200H100z"/><path fill="#eceeec" d="M129.6 113h8.8v40.3h66v8.7h-66v31.5h66v8.8h-66v31.3h66v8.7h-66v40.7h-8.8z"/><path fill="none" stroke="#eceeec" stroke-width="8.2" d="M268.4 113.5 199 198l69.7 84.5"/><path fill="#ff5a1f" d="M156 168.5h36.7v23H156z"/></svg><span>Karstos <b>Robotics</b></span></h1>
+	<div class="set"><button id="auto">Autopilot</button><button id="pause">Pause</button></div>
+	<div class="set"><button id="save">Save PLY</button><button id="finish">Finish</button><button id="reset">Reset</button></div>
+	<span id="msg" role="status"></span>
 </header>
 <aside>
-  <div id="camfig"><h2>Phone camera</h2><img id="cam" alt="Simulated phone camera view. Green dots are points already in the map."></div>
-  <dl id="stats">
-    <div><dt>Tracking</dt><dd id="track">starting</dd></div>
-    <div class="main"><dt title="Measured against the simulator">Rack faces seen</dt><dd id="racks">0%</dd></div>
-    <div class="main"><dt id="ptsName">3D points</dt><dd id="pts">0</dd></div>
-    <div class="main"><dt title="Measured against the simulator">Position error</dt><dd id="ate">–</dd></div>
-    <div><dt>Keyframes in map</dt><dd id="kf">0</dd></div>
-    <div><dt>Floor area seen</dt><dd id="area">0 m²</dd></div>
-    <div><dt>Time per keyframe</dt><dd id="ms">–</dd></div>
-  </dl>
-  <div id="mapbox"><h2>Floor plan</h2><div class="in"><canvas id="map"></canvas></div></div>
+	<div id="camfig"><h2>Phone camera</h2><img id="cam" alt="Simulated phone camera view. Green dots are points already in the map."></div>
+	<dl id="stats">
+		<div><dt>Tracking</dt><dd id="track">starting</dd></div>
+		<div class="main"><dt title="Measured against the simulator">Rack faces seen</dt><dd id="racks">0%</dd></div>
+		<div class="main"><dt id="ptsName">3D points</dt><dd id="pts">0</dd></div>
+		<div class="main"><dt title="Measured against the simulator">Position error</dt><dd id="ate">–</dd></div>
+		<div><dt>Keyframes in map</dt><dd id="kf">0</dd></div>
+		<div><dt>Floor area seen</dt><dd id="area">0 m²</dd></div>
+		<div><dt>Time per keyframe</dt><dd id="ms">–</dd></div>
+	</dl>
+	<div id="mapbox"><h2>Floor plan</h2><div class="in"><canvas id="map"></canvas></div></div>
 </aside>
 <main id="view">
-  <canvas id="gl"></canvas>
-  <div id="tools" class="set"><button id="clean" title="Leave points out of the view and the PLY that are too uncertain or stand alone">Hide outliers</button><button id="dense" hidden title="Racks and boxes filled in as flat surfaces, built by Finish">Dense model</button><button id="follow" class="on">Follow phone</button><button id="top">Top view</button><button id="over" title="Show the building, the fixed cameras and where the phone took its pictures">Warehouse view</button></div>
-  <div id="labels" hidden></div>
-  <div id="cctv" hidden><h2 id="cctvName"></h2><img id="cctvImg" alt="Live view of the selected fixed camera"></div>
-  <div id="done" hidden><pre></pre><button id="closeDone">Close</button></div>
-  <div id="help">W S walk, A D sidestep, arrow keys turn and tilt. Drag to orbit, scroll to zoom.</div>
+	<canvas id="gl"></canvas>
+	<div id="tools" class="set"><button id="clean" title="Leave points out of the view and the PLY that are too uncertain or stand alone">Hide outliers</button><button id="dense" hidden title="Racks and boxes filled in as flat surfaces, built by Finish">Dense model</button><button id="follow" class="on">Follow phone</button><button id="top">Top view</button><button id="over" title="Show the building, the fixed cameras and where the phone took its pictures">Warehouse view</button></div>
+	<div id="labels" hidden></div>
+	<div id="cctv" hidden><h2 id="cctvName"></h2><img id="cctvImg" alt="Live view of the selected fixed camera"></div>
+	<div id="done" hidden><pre></pre><button id="closeDone">Close</button></div>
+	<div id="help">W S walk, A D sidestep, arrow keys turn and tilt. Drag to orbit, scroll to zoom.</div>
 </main>
 <script>
 const $=id=>document.getElementById(id);
 const post=u=>fetch(u,{method:'POST',headers:{'X-Karstos':'1'}});
-new EventSource('/alive'); // tells the simulator that this page is open
+new EventSource('/alive'); // the simulator stops when this closes
 let dense=false,denseN=0,st=null,grid=null,seenVersion=-1,doneShown=false,savedSeen=null,note='',noteUntil=0;
 
-// colors the canvases need; everything else is in the stylesheet
-// cells: unknown, open, open and seen, solid, solid and scanned
+// canvas colors; cells: unknown, open, open and seen, solid, solid and scanned
 const D={clear:'#ffffff',gain:.8,cells:['#ffffff','#eceeec','#d9dcdb','#a3a8a9','#15171a'],path:'#15171a',frames:'#a3a8a9',phone:'#ff5a1f',goal:'#0057b8',lost:'#b3200e',wall:'#15171a',rack:'#b4b8b8',cctv:'#0057b8',cctvOff:'#8fb0d2',rim:'#ffffff'};
 const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)),gl3=h=>rgb(h).map(v=>v/255);
 
-// ---- controls
+// controls
 const keys=new Set(),used=['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
 const ax=(a,b)=>(keys.has(a)?1:0)-(keys.has(b)?1:0);
 let wasDriving=false,seq=0;
 function drive(){
-  const f=ax('KeyW','KeyS'),s=ax('KeyD','KeyA'),t=ax('ArrowLeft','ArrowRight'),p=ax('ArrowUp','ArrowDown');
-  const any=!!(f||s||t||p);
-  seq=Math.max(seq+1,Date.now());
-  if(any||wasDriving)post(`/drive?f=${f}&s=${s}&t=${t}&p=${p}&n=${seq}`).catch(()=>{});
-  wasDriving=any;
+	const f=ax('KeyW','KeyS'),s=ax('KeyD','KeyA'),t=ax('ArrowLeft','ArrowRight'),p=ax('ArrowUp','ArrowDown');
+	const any=!!(f||s||t||p);
+	seq=Math.max(seq+1,Date.now());
+	if(any||wasDriving)post(`/drive?f=${f}&s=${s}&t=${t}&p=${p}&n=${seq}`).catch(()=>{});
+	wasDriving=any;
 }
 addEventListener('keydown',e=>{if(!used.includes(e.code)||e.metaKey||e.ctrlKey)return;e.preventDefault();if(!keys.has(e.code)){keys.add(e.code);drive()}});
 addEventListener('keyup',e=>{if(keys.delete(e.code))drive()});
 addEventListener('blur',()=>{keys.clear();drive()});
 setInterval(drive,150);
 for(const n of['auto','pause','save','finish','reset','clean'])$(n).onclick=async e=>{
-  e.currentTarget.blur();
-  if(n==='reset'&&!confirm('Start a new walk? The current one stays on disk up to its last save.'))return;
-  await post('/action?name='+n);
-  if(n==='reset'){seenVersion=-1;doneShown=false;savedSeen=null;$('done').hidden=true;cloudN=0;grid=null;loadLayout()}
+	e.currentTarget.blur();
+	if(n==='reset'&&!confirm('Start a new walk? The current one stays on disk up to its last save.'))return;
+	await post('/action?name='+n);
+	if(n==='reset'){seenVersion=-1;doneShown=false;savedSeen=null;$('done').hidden=true;cloudN=0;grid=null;loadLayout()}
 };
 $('dense').onclick=e=>{e.currentTarget.blur();dense=!dense};
 $('closeDone').onclick=()=>$('done').hidden=true;
 
-// ---- camera image: next request only after the last one arrived
+// camera image: next request only after the last one arrived
 (function cam(){
-  const im=new Image();
-  im.onload=()=>{$('cam').src=im.src;setTimeout(cam,60)};
-  im.onerror=()=>setTimeout(cam,500);
-  im.src='/frame.jpg?'+performance.now();
+	const im=new Image();
+	im.onload=()=>{$('cam').src=im.src;setTimeout(cam,60)};
+	im.onerror=()=>setTimeout(cam,500);
+	im.src='/frame.jpg?'+performance.now();
 })();
 
-// ---- state
+// state
 async function poll(){
-  try{
-    st=await(await fetch('/state')).json();
-    if(st.dense!==denseN){denseN=st.dense;dense=denseN>0}
-    const version=st.version+(dense?'d'+denseN:st.clean?'c':'');
-    if(version!==seenVersion){
-      seenVersion=version;
-      const[c,g]=await Promise.all([fetch('/cloud'+(dense?'?dense=1':'')).then(r=>r.arrayBuffer()),fetch('/grid').then(r=>r.arrayBuffer())]);
-      setCloud(c);
-      const d=new DataView(g);
-      grid={w:d.getInt32(0,true),h:d.getInt32(4,true),x:d.getFloat32(8,true),y:d.getFloat32(12,true),cell:d.getFloat32(16,true),v:new Uint8Array(g,20)};
-    }
-    show();drawMap();
-  }catch(e){$('msg').textContent='The simulator is not responding. Is karstos_live still running?';$('msg').className='bad'}
-  setTimeout(poll,150);
+	try{
+		st=await(await fetch('/state')).json();
+		if(st.dense!==denseN){denseN=st.dense;dense=denseN>0}
+		const version=st.version+(dense?'d'+denseN:st.clean?'c':'');
+		if(version!==seenVersion){
+			seenVersion=version;
+			const[c,g]=await Promise.all([fetch('/cloud'+(dense?'?dense=1':'')).then(r=>r.arrayBuffer()),fetch('/grid').then(r=>r.arrayBuffer())]);
+			setCloud(c);
+			const d=new DataView(g);
+			grid={w:d.getInt32(0,true),h:d.getInt32(4,true),x:d.getFloat32(8,true),y:d.getFloat32(12,true),cell:d.getFloat32(16,true),v:new Uint8Array(g,20)};
+		}
+		show();drawMap();
+	}catch(e){$('msg').textContent='The simulator is not responding. Is karstos_live still running?';$('msg').className='bad'}
+	setTimeout(poll,150);
 }
 function show(){
-  const T={start:['starting',''],ok:['OK','ok'],vio:['motion only','lost'],lost:['LOST','lost']}[st.tracking];
-  $('track').textContent=T[0];$('track').className=T[1];
-  $('kf').textContent=st.registered+' / '+st.frames;
-  $('pts').textContent=(dense?st.dense:st.points).toLocaleString('en');
-  $('dense').hidden=!st.dense;$('dense').classList.toggle('on',dense);$('clean').disabled=dense;
-  $('ptsName').textContent=dense?'3D points, dense model':st.clean?`3D points (${st.outliers.toLocaleString('en')} hidden)`:'3D points';
-  $('clean').classList.toggle('on',st.clean);
-  $('area').textContent=st.area.toFixed(0)+' m²';
-  $('racks').textContent=(100*st.racks).toFixed(0)+'%';
-  $('ate').textContent=st.ate<0?'–':(100*st.ate).toFixed(1)+' cm';
-  $('ms').textContent=st.mapMs.toFixed(0)+' ms';
-  $('auto').classList.toggle('on',st.auto);$('pause').classList.toggle('on',st.paused);
-  $('pause').textContent=st.paused?'Resume':'Pause';
-  $('finish').disabled=st.phase===1;
-  if(savedSeen!==null&&st.saved>savedSeen){note='Saved '+st.out.split('/').slice(-3).join('/')+'/twin_points.ply';noteUntil=Date.now()+6000}
-  savedSeen=st.saved;
-  let m='',bad=false;
-  if(st.error){m=st.error;bad=true}
-  else if(st.phase===1)m='Final optimization…';
-  else if(Date.now()<noteUntil)m=note;
-  else if(st.tracking==='lost'){m='Tracking lost: follow the arrow back to the last known place';bad=true}
-  else if(st.explored)m='Nothing left to explore. Press Finish to write the results.';
-  else if(st.tracking==='start')m='Step sideways (A or D) to start the map, or press Autopilot';
-  else if(st.queue>=3)m='Mapping is catching up…';
-  else if(st.goal&&!st.auto)m=direction();
-  $('msg').textContent=m;$('msg').className=bad?'bad':'';
-  if(st.phase===2&&!doneShown){doneShown=true;$('done').firstChild.textContent=st.report.trim()+'\n\nFiles: '+st.out;$('done').hidden=false}
-  if(st.phase!==2)doneShown=false;
+	const T={start:['starting',''],ok:['OK','ok'],vio:['motion only','lost'],lost:['LOST','lost']}[st.tracking];
+	$('track').textContent=T[0];$('track').className=T[1];
+	$('kf').textContent=st.registered+' / '+st.frames;
+	$('pts').textContent=(dense?st.dense:st.points).toLocaleString('en');
+	$('dense').hidden=!st.dense;$('dense').classList.toggle('on',dense);$('clean').disabled=dense;
+	$('ptsName').textContent=dense?'3D points, dense model':st.clean?`3D points (${st.outliers.toLocaleString('en')} hidden)`:'3D points';
+	$('clean').classList.toggle('on',st.clean);
+	$('area').textContent=st.area.toFixed(0)+' m²';
+	$('racks').textContent=(100*st.racks).toFixed(0)+'%';
+	$('ate').textContent=st.ate<0?'–':(100*st.ate).toFixed(1)+' cm';
+	$('ms').textContent=st.mapMs.toFixed(0)+' ms';
+	$('auto').classList.toggle('on',st.auto);$('pause').classList.toggle('on',st.paused);
+	$('pause').textContent=st.paused?'Resume':'Pause';
+	$('finish').disabled=st.phase===1;
+	if(savedSeen!==null&&st.saved>savedSeen){note='Saved '+st.out.split('/').slice(-3).join('/')+'/twin_points.ply';noteUntil=Date.now()+6000}
+	savedSeen=st.saved;
+	let m='',bad=false;
+	if(st.error){m=st.error;bad=true}
+	else if(st.phase===1)m='Final optimization…';
+	else if(Date.now()<noteUntil)m=note;
+	else if(st.tracking==='lost'){m='Tracking lost: follow the arrow back to the last known place';bad=true}
+	else if(st.explored)m='Nothing left to explore. Press Finish to write the results.';
+	else if(st.tracking==='start')m='Step sideways (A or D) to start the map, or press Autopilot';
+	else if(st.queue>=3)m='Mapping is catching up…';
+	else if(st.goal&&!st.auto)m=direction();
+	$('msg').textContent=m;$('msg').className=bad?'bad':'';
+	if(st.phase===2&&!doneShown){doneShown=true;$('done').firstChild.textContent=st.report.trim()+'\n\nFiles: '+st.out;$('done').hidden=false}
+	if(st.phase!==2)doneShown=false;
 }
 function direction(){
-  const dx=st.goal.x-st.pose[0],dy=st.goal.y-st.pose[1],d=Math.hypot(dx,dy);
-  const want=d<.5?st.goal.yaw:Math.atan2(dy,dx);
-  const a=Math.atan2(Math.sin(want-st.pose[3]),Math.cos(want-st.pose[3]))*180/Math.PI;
-  const w=Math.abs(a)<25?'ahead':Math.abs(a)>150?'behind you':a>0?'to the left':'to the right';
-  return d<.5?`Unseen area ${w}: turn and look`:`Unseen area ${w}, ${d.toFixed(1)} m away`;
+	const dx=st.goal.x-st.pose[0],dy=st.goal.y-st.pose[1],d=Math.hypot(dx,dy);
+	const want=d<.5?st.goal.yaw:Math.atan2(dy,dx);
+	const a=Math.atan2(Math.sin(want-st.pose[3]),Math.cos(want-st.pose[3]))*180/Math.PI;
+	const w=Math.abs(a)<25?'ahead':Math.abs(a)>150?'behind you':a>0?'to the left':'to the right';
+	return d<.5?`Unseen area ${w}: turn and look`:`Unseen area ${w}, ${d.toFixed(1)} m away`;
 }
 
-// ---- top-down map
+// top-down map
 const off=document.createElement('canvas');
 function drawMap(){
-  const c=$('map'),r=c.parentElement.getBoundingClientRect(),k=devicePixelRatio;
-  if(c.width!==Math.round(r.width*k)||c.height!==Math.round(r.height*k)){c.width=r.width*k;c.height=r.height*k}
-  const g=c.getContext('2d');g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,c.width,c.height);
-  if(!grid||!grid.w)return;
-  off.width=grid.w;off.height=grid.h;
-  const COL=D.cells.map(rgb),o=off.getContext('2d'),im=o.createImageData(grid.w,grid.h);
-  for(let y=0;y<grid.h;y++)for(let x=0;x<grid.w;x++){const q=COL[grid.v[y*grid.w+x]],i=4*((grid.h-1-y)*grid.w+x);im.data[i]=q[0];im.data[i+1]=q[1];im.data[i+2]=q[2];im.data[i+3]=255}
-  o.putImageData(im,0,0);
-  // shown area in meters: what is mapped so far, or the whole building in the warehouse view
-  let x0=grid.x,y0=grid.y,x1=x0+grid.w*grid.cell,y1=y0+grid.h*grid.cell;
-  if(overview&&layout){const w=layout.walls;x0=Math.min(x0,w[0]);y0=Math.min(y0,w[1]);x1=Math.max(x1,w[2]);y1=Math.max(y1,w[3])}
-  const s=.94*Math.min(c.width/(x1-x0),c.height/(y1-y0)),ox=(c.width-s*(x1-x0))/2,oy=(c.height-s*(y1-y0))/2;
-  const X=x=>ox+(x-x0)*s,Y=y=>oy+(y1-y)*s;
-  g.imageSmoothingEnabled=false;g.drawImage(off,X(grid.x),Y(grid.y+grid.h*grid.cell),s*grid.w*grid.cell,s*grid.h*grid.cell);
-  const line=(p,col,w,dash=[])=>{if(p.length<2)return;g.beginPath();p.forEach((q,i)=>i?g.lineTo(X(q[0]),Y(q[1])):g.moveTo(X(q[0]),Y(q[1])));g.strokeStyle=col;g.lineWidth=w*k;g.setLineDash(dash.map(v=>v*k));g.stroke();g.setLineDash([])};
-  if(overview&&layout){
-    g.save();g.beginPath();g.rect(ox,oy,s*(x1-x0),s*(y1-y0));g.clip();
-    const w=layout.walls;g.strokeStyle=D.wall;g.lineWidth=k;g.strokeRect(X(w[0]),Y(w[3]),s*(w[2]-w[0]),s*(w[3]-w[1]));
-    g.strokeStyle=D.rack;for(const q of layout.racks)g.strokeRect(X(q[0]),Y(q[3]),s*(q[2]-q[0]),s*(q[3]-q[1]));
-    layout.cameras.forEach((q,i)=>{const h=Math.atan(layout.tanX),R=9*s,x=X(q[0]),y=Y(q[1]);
-      g.beginPath();g.moveTo(x,y);g.arc(x,y,R,-q[3]-h,-q[3]+h);g.closePath();g.fillStyle=D.cctv+(i===cctvSel?'55':'26');g.fill();
-      g.beginPath();g.arc(x,y,4*k,0,7);g.fillStyle=D.cctv;g.fill()});
-    g.restore();
-  }
-  line(st.path,D.path,1.5);
-  if(st.goal){
-    line(st.goal.path.length?st.goal.path:[st.pose,[st.goal.x,st.goal.y]],D.goal,1.5,[4,4]);
-    arrow(g,X(st.goal.x),Y(st.goal.y),st.goal.yaw,12*k,st.tracking==='lost'?D.lost:D.goal);
-  }
-  arrow(g,X(st.pose[0]),Y(st.pose[1]),st.pose[3],11*k,D.phone);
+	const c=$('map'),r=c.parentElement.getBoundingClientRect(),k=devicePixelRatio;
+	if(c.width!==Math.round(r.width*k)||c.height!==Math.round(r.height*k)){c.width=r.width*k;c.height=r.height*k}
+	const g=c.getContext('2d');g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,c.width,c.height);
+	if(!grid||!grid.w)return;
+	off.width=grid.w;off.height=grid.h;
+	const COL=D.cells.map(rgb),o=off.getContext('2d'),im=o.createImageData(grid.w,grid.h);
+	for(let y=0;y<grid.h;y++)for(let x=0;x<grid.w;x++){const q=COL[grid.v[y*grid.w+x]],i=4*((grid.h-1-y)*grid.w+x);im.data[i]=q[0];im.data[i+1]=q[1];im.data[i+2]=q[2];im.data[i+3]=255}
+	o.putImageData(im,0,0);
+	// shown area in meters: the map so far, or the whole building
+	let x0=grid.x,y0=grid.y,x1=x0+grid.w*grid.cell,y1=y0+grid.h*grid.cell;
+	if(overview&&layout){const w=layout.walls;x0=Math.min(x0,w[0]);y0=Math.min(y0,w[1]);x1=Math.max(x1,w[2]);y1=Math.max(y1,w[3])}
+	const s=.94*Math.min(c.width/(x1-x0),c.height/(y1-y0)),ox=(c.width-s*(x1-x0))/2,oy=(c.height-s*(y1-y0))/2;
+	const X=x=>ox+(x-x0)*s,Y=y=>oy+(y1-y)*s;
+	g.imageSmoothingEnabled=false;g.drawImage(off,X(grid.x),Y(grid.y+grid.h*grid.cell),s*grid.w*grid.cell,s*grid.h*grid.cell);
+	const line=(p,col,w,dash=[])=>{if(p.length<2)return;g.beginPath();p.forEach((q,i)=>i?g.lineTo(X(q[0]),Y(q[1])):g.moveTo(X(q[0]),Y(q[1])));g.strokeStyle=col;g.lineWidth=w*k;g.setLineDash(dash.map(v=>v*k));g.stroke();g.setLineDash([])};
+	if(overview&&layout){
+		g.save();g.beginPath();g.rect(ox,oy,s*(x1-x0),s*(y1-y0));g.clip();
+		const w=layout.walls;g.strokeStyle=D.wall;g.lineWidth=k;g.strokeRect(X(w[0]),Y(w[3]),s*(w[2]-w[0]),s*(w[3]-w[1]));
+		g.strokeStyle=D.rack;for(const q of layout.racks)g.strokeRect(X(q[0]),Y(q[3]),s*(q[2]-q[0]),s*(q[3]-q[1]));
+		layout.cameras.forEach((q,i)=>{const h=Math.atan(layout.tanX),R=9*s,x=X(q[0]),y=Y(q[1]);
+			g.beginPath();g.moveTo(x,y);g.arc(x,y,R,-q[3]-h,-q[3]+h);g.closePath();g.fillStyle=D.cctv+(i===cctvSel?'55':'26');g.fill();
+			g.beginPath();g.arc(x,y,4*k,0,7);g.fillStyle=D.cctv;g.fill()});
+		g.restore();
+	}
+	line(st.path,D.path,1.5);
+	if(st.goal){
+		line(st.goal.path.length?st.goal.path:[st.pose,[st.goal.x,st.goal.y]],D.goal,1.5,[4,4]);
+		arrow(g,X(st.goal.x),Y(st.goal.y),st.goal.yaw,12*k,st.tracking==='lost'?D.lost:D.goal);
+	}
+	arrow(g,X(st.pose[0]),Y(st.pose[1]),st.pose[3],11*k,D.phone);
 }
 function arrow(g,x,y,yaw,s,col){g.save();g.translate(x,y);g.rotate(-yaw);g.beginPath();g.moveTo(s,0);g.lineTo(-s*.6,s*.6);g.lineTo(-s*.25,0);g.lineTo(-s*.6,-s*.6);g.closePath();g.fillStyle=col;g.strokeStyle=D.rim;g.lineWidth=s*.16;g.fill();g.stroke();g.restore()}
 
-// ---- 3D view
+// 3D view
 const cv=$('gl'),gl=cv.getContext('webgl',{antialias:true});
 let prog,loc,bufP,bufC,bufL,cloudN=0;
 const cam3={az:-2.3,el:.75,dist:14,t:[0,0,1]};let follow=true;
 if(gl){
-  const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);return o};
-  prog=gl.createProgram();
-  gl.attachShader(prog,sh(gl.VERTEX_SHADER,'attribute vec3 p;attribute vec3 c;uniform mat4 m;uniform float s;varying vec3 v;void main(){gl_Position=m*vec4(p,1.);gl_PointSize=clamp(s/gl_Position.w,1.5,9.);v=c;}'));
-  gl.attachShader(prog,sh(gl.FRAGMENT_SHADER,'precision mediump float;varying vec3 v;uniform float g;void main(){float l=dot(v,vec3(.333));gl_FragColor=vec4(g<1.?clamp(mix(vec3(l),v,1.9),0.,1.)*g:v,1.);}'));
-  gl.linkProgram(prog);gl.useProgram(prog);
-  loc={p:gl.getAttribLocation(prog,'p'),c:gl.getAttribLocation(prog,'c'),m:gl.getUniformLocation(prog,'m'),s:gl.getUniformLocation(prog,'s'),g:gl.getUniformLocation(prog,'g')};
-  bufP=gl.createBuffer();bufC=gl.createBuffer();bufL=gl.createBuffer();
-  gl.enable(gl.DEPTH_TEST);
+	const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);return o};
+	prog=gl.createProgram();
+	gl.attachShader(prog,sh(gl.VERTEX_SHADER,'attribute vec3 p;attribute vec3 c;uniform mat4 m;uniform float s;varying vec3 v;void main(){gl_Position=m*vec4(p,1.);gl_PointSize=clamp(s/gl_Position.w,1.5,9.);v=c;}'));
+	gl.attachShader(prog,sh(gl.FRAGMENT_SHADER,'precision mediump float;varying vec3 v;uniform float g;void main(){float l=dot(v,vec3(.333));gl_FragColor=vec4(g<1.?clamp(mix(vec3(l),v,1.9),0.,1.)*g:v,1.);}'));
+	gl.linkProgram(prog);gl.useProgram(prog);
+	loc={p:gl.getAttribLocation(prog,'p'),c:gl.getAttribLocation(prog,'c'),m:gl.getUniformLocation(prog,'m'),s:gl.getUniformLocation(prog,'s'),g:gl.getUniformLocation(prog,'g')};
+	bufP=gl.createBuffer();bufC=gl.createBuffer();bufL=gl.createBuffer();
+	gl.enable(gl.DEPTH_TEST);
 }else $('help').textContent='WebGL is not available in this browser, so the 3D view is off.';
 function setCloud(b){
-  if(!gl)return;
-  const n=new DataView(b).getInt32(0,true);
-  gl.bindBuffer(gl.ARRAY_BUFFER,bufP);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(b,4,3*n),gl.DYNAMIC_DRAW);
-  gl.bindBuffer(gl.ARRAY_BUFFER,bufC);gl.bufferData(gl.ARRAY_BUFFER,new Uint8Array(b,4+12*n,3*n),gl.DYNAMIC_DRAW);
-  cloudN=n;
+	if(!gl)return;
+	const n=new DataView(b).getInt32(0,true);
+	gl.bindBuffer(gl.ARRAY_BUFFER,bufP);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(b,4,3*n),gl.DYNAMIC_DRAW);
+	gl.bindBuffer(gl.ARRAY_BUFFER,bufC);gl.bufferData(gl.ARRAY_BUFFER,new Uint8Array(b,4+12*n,3*n),gl.DYNAMIC_DRAW);
+	cloudN=n;
 }
 const sub=(a,b)=>a.map((v,i)=>v-b[i]),dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],nrm=a=>{const l=Math.hypot(...a);return a.map(v=>v/l)};
 function matrix(){
-  const{az,el,dist,t}=cam3,e=[t[0]+dist*Math.cos(el)*Math.cos(az),t[1]+dist*Math.cos(el)*Math.sin(az),t[2]+dist*Math.sin(el)];
-  const z=nrm(sub(e,t)),x=nrm(cross([0,0,1],z)),y=cross(z,x),a=cv.width/cv.height,f=1.7,n=.05,r=300;
-  const V=[x[0],y[0],z[0],0,x[1],y[1],z[1],0,x[2],y[2],z[2],0,-dot(x,e),-dot(y,e),-dot(z,e),1];
-  const P=[f/a,0,0,0,0,f,0,0,0,0,(r+n)/(n-r),-1,0,0,2*r*n/(n-r),0],M=[];
-  for(let c=0;c<4;c++)for(let i=0;i<4;i++){let s=0;for(let k=0;k<4;k++)s+=P[k*4+i]*V[c*4+k];M[c*4+i]=s}
-  return M;
+	const{az,el,dist,t}=cam3,e=[t[0]+dist*Math.cos(el)*Math.cos(az),t[1]+dist*Math.cos(el)*Math.sin(az),t[2]+dist*Math.sin(el)];
+	const z=nrm(sub(e,t)),x=nrm(cross([0,0,1],z)),y=cross(z,x),a=cv.width/cv.height,f=1.7,n=.05,r=300;
+	const V=[x[0],y[0],z[0],0,x[1],y[1],z[1],0,x[2],y[2],z[2],0,-dot(x,e),-dot(y,e),-dot(z,e),1];
+	const P=[f/a,0,0,0,0,f,0,0,0,0,(r+n)/(n-r),-1,0,0,2*r*n/(n-r),0],M=[];
+	for(let c=0;c<4;c++)for(let i=0;i<4;i++){let s=0;for(let k=0;k<4;k++)s+=P[k*4+i]*V[c*4+k];M[c*4+i]=s}
+	return M;
 }
 function lines(pts,col,mode){
-  gl.bindBuffer(gl.ARRAY_BUFFER,bufL);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(pts.flat()),gl.DYNAMIC_DRAW);
-  gl.vertexAttribPointer(loc.p,3,gl.FLOAT,false,0,0);gl.disableVertexAttribArray(loc.c);gl.vertexAttrib3f(loc.c,...col);
-  gl.drawArrays(mode,0,pts.length);
+	gl.bindBuffer(gl.ARRAY_BUFFER,bufL);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(pts.flat()),gl.DYNAMIC_DRAW);
+	gl.vertexAttribPointer(loc.p,3,gl.FLOAT,false,0,0);gl.disableVertexAttribArray(loc.c);gl.vertexAttrib3f(loc.c,...col);
+	gl.drawArrays(mode,0,pts.length);
 }
 function frame(){
-  requestAnimationFrame(frame);
-  if(!gl)return;
-  const w=Math.round(cv.clientWidth*devicePixelRatio),h=Math.round(cv.clientHeight*devicePixelRatio);
-  if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
-  if(follow&&st)for(let i=0;i<3;i++)cam3.t[i]+=((i<2?st.pose[i]:1)-cam3.t[i])*.06;
-  gl.clearColor(...gl3(D.clear),1);gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-  gl.uniformMatrix4fv(loc.m,false,matrix());gl.uniform1f(loc.s,h*.045);
-  gl.enableVertexAttribArray(loc.p);
-  if(cloudN){
-    gl.bindBuffer(gl.ARRAY_BUFFER,bufP);gl.vertexAttribPointer(loc.p,3,gl.FLOAT,false,0,0);
-    gl.enableVertexAttribArray(loc.c);gl.bindBuffer(gl.ARRAY_BUFFER,bufC);gl.vertexAttribPointer(loc.c,3,gl.UNSIGNED_BYTE,true,0,0);
-    gl.uniform1f(loc.g,D.gain);gl.drawArrays(gl.POINTS,0,cloudN);
-  }
-  gl.uniform1f(loc.g,1);
-  if(!st)return;
-  if(st.path.length>1)lines(st.path.map(q=>q.slice(0,3)),gl3(D.path),gl.LINE_STRIP);
-  if(overview&&layout)drawOverview();
-  const z=st.pose[2],o=st.pose.slice(0,3);
-  lines(frustum(st.pose,overview?1.4:.7,.667,.5),gl3(D.phone),gl.LINES);
-  if(st.goal){const g=st.goal,q=[g.x,g.y,z];lines([o,q,q,[g.x,g.y,.05]],gl3(D.goal),gl.LINES)}
+	requestAnimationFrame(frame);
+	if(!gl)return;
+	const w=Math.round(cv.clientWidth*devicePixelRatio),h=Math.round(cv.clientHeight*devicePixelRatio);
+	if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
+	if(follow&&st)for(let i=0;i<3;i++)cam3.t[i]+=((i<2?st.pose[i]:1)-cam3.t[i])*.06;
+	gl.clearColor(...gl3(D.clear),1);gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+	gl.uniformMatrix4fv(loc.m,false,matrix());gl.uniform1f(loc.s,h*.045);
+	gl.enableVertexAttribArray(loc.p);
+	if(cloudN){
+		gl.bindBuffer(gl.ARRAY_BUFFER,bufP);gl.vertexAttribPointer(loc.p,3,gl.FLOAT,false,0,0);
+		gl.enableVertexAttribArray(loc.c);gl.bindBuffer(gl.ARRAY_BUFFER,bufC);gl.vertexAttribPointer(loc.c,3,gl.UNSIGNED_BYTE,true,0,0);
+		gl.uniform1f(loc.g,D.gain);gl.drawArrays(gl.POINTS,0,cloudN);
+	}
+	gl.uniform1f(loc.g,1);
+	if(!st)return;
+	if(st.path.length>1)lines(st.path.map(q=>q.slice(0,3)),gl3(D.path),gl.LINE_STRIP);
+	if(overview&&layout)drawOverview();
+	const z=st.pose[2],o=st.pose.slice(0,3);
+	lines(frustum(st.pose,overview?1.4:.7,.667,.5),gl3(D.phone),gl.LINES);
+	if(st.goal){const g=st.goal,q=[g.x,g.y,z];lines([o,q,q,[g.x,g.y,.05]],gl3(D.goal),gl.LINES)}
 }
 // the outline of a camera at [x,y,z,yaw,pitch]
 function frustum([x,y,z,a,p],L,tx,ty){
-  const f=[Math.cos(a)*Math.cos(p),Math.sin(a)*Math.cos(p),Math.sin(p)],r=[Math.sin(a),-Math.cos(a),0],u=cross(r,f),o=[x,y,z],E=[];
-  const c=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>o.map((v,k)=>v+L*(f[k]+tx*i*r[k]+ty*j*u[k])));
-  for(let i=0;i<4;i++)E.push(o,c[i],c[i],c[(i+1)%4]);
-  return E;
+	const f=[Math.cos(a)*Math.cos(p),Math.sin(a)*Math.cos(p),Math.sin(p)],r=[Math.sin(a),-Math.cos(a),0],u=cross(r,f),o=[x,y,z],E=[];
+	const c=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>o.map((v,k)=>v+L*(f[k]+tx*i*r[k]+ty*j*u[k])));
+	for(let i=0;i<4;i++)E.push(o,c[i],c[i],c[(i+1)%4]);
+	return E;
 }
 
-// ---- warehouse view: the real building, its fixed cameras and where the phone took pictures
+// warehouse view: the real building, its fixed cameras and where the phone took pictures
 let overview=false,layout=null,cctvSel=0,building=[],shelves=[];
 async function loadLayout(){
-  layout=await(await fetch('/layout')).json();
-  const box=(x0,y0,x1,y1,z0,z1)=>{const c=[[x0,y0],[x1,y0],[x1,y1],[x0,y1]],E=[];c.forEach((q,i)=>{const n=c[(i+1)%4];E.push([...q,z0],[...n,z0],[...q,z1],[...n,z1],[...q,z0],[...q,z1])});return E};
-  const w=layout.walls;building=box(w[0],w[1],w[2],w[3],0,w[4]);shelves=[];
-  for(const[x0,y0,x1,y1]of layout.racks){
-    shelves.push(...box(x0,y0,x1,y1,0,layout.rackHeight));
-    for(let l=1;l<=layout.levels;l++)for(const y of[y0,y1])shelves.push([x0,y,l*layout.levelHeight],[x1,y,l*layout.levelHeight]);
-    for(let x=0;x<x1;x+=layout.bayWidth)for(const y of[y0,y1])shelves.push([x,y,0],[x,y,layout.rackHeight]);
-  }
-  const L=$('labels');L.replaceChildren(...layout.cameras.map((q,i)=>{const b=document.createElement('button');b.textContent='CCTV '+(i+1);b.onclick=()=>{b.blur();pick(i)};return b}));
-  pick(0);
+	layout=await(await fetch('/layout')).json();
+	const box=(x0,y0,x1,y1,z0,z1)=>{const c=[[x0,y0],[x1,y0],[x1,y1],[x0,y1]],E=[];c.forEach((q,i)=>{const n=c[(i+1)%4];E.push([...q,z0],[...n,z0],[...q,z1],[...n,z1],[...q,z0],[...q,z1])});return E};
+	const w=layout.walls;building=box(w[0],w[1],w[2],w[3],0,w[4]);shelves=[];
+	for(const[x0,y0,x1,y1]of layout.racks){
+		shelves.push(...box(x0,y0,x1,y1,0,layout.rackHeight));
+		for(let l=1;l<=layout.levels;l++)for(const y of[y0,y1])shelves.push([x0,y,l*layout.levelHeight],[x1,y,l*layout.levelHeight]);
+		for(let x=0;x<x1;x+=layout.bayWidth)for(const y of[y0,y1])shelves.push([x,y,0],[x,y,layout.rackHeight]);
+	}
+	const L=$('labels');L.replaceChildren(...layout.cameras.map((q,i)=>{const b=document.createElement('button');b.textContent='CCTV '+(i+1);b.onclick=()=>{b.blur();pick(i)};return b}));
+	pick(0);
 }
 function pick(i){
-  cctvSel=i;[...$('labels').children].forEach((b,k)=>b.classList.toggle('on',k===i));
-  $('cctvName').textContent=`CCTV ${i+1}, live. The box marks the phone, even behind racks.`;
-  $('cctv').hidden=!overview||!layout.cameras.length;
+	cctvSel=i;[...$('labels').children].forEach((b,k)=>b.classList.toggle('on',k===i));
+	$('cctvName').textContent=`CCTV ${i+1}, live. The box marks the phone, even behind racks.`;
+	$('cctv').hidden=!overview||!layout.cameras.length;
 }
 function drawOverview(){
-  lines(building,gl3(D.wall),gl.LINES);lines(shelves,gl3(D.rack),gl.LINES);
-  const n=Math.max(1,Math.ceil(st.path.length/150)),E=[];
-  for(let i=0;i<st.path.length;i+=n)E.push(...frustum(st.path[i],.35,.667,.5));
-  if(E.length)lines(E,gl3(D.frames),gl.LINES);
-  const M=matrix(),W=cv.clientWidth,H=cv.clientHeight;
-  layout.cameras.forEach((q,i)=>{
-    lines(frustum(q,i===cctvSel?4:2,layout.tanX,layout.tanY),gl3(i===cctvSel?D.cctv:D.cctvOff),gl.LINES);
-    const c=[0,1,3].map(r=>M[r]*q[0]+M[4+r]*q[1]+M[8+r]*(q[2]+.35)+M[12+r]),b=$('labels').children[i];
-    b.hidden=c[2]<=0;b.style.transform=`translate(${(c[0]/c[2]+1)*W/2}px,${(1-c[1]/c[2])*H/2}px) translate(-50%,-100%)`;
-  });
+	lines(building,gl3(D.wall),gl.LINES);lines(shelves,gl3(D.rack),gl.LINES);
+	const n=Math.max(1,Math.ceil(st.path.length/150)),E=[];
+	for(let i=0;i<st.path.length;i+=n)E.push(...frustum(st.path[i],.35,.667,.5));
+	if(E.length)lines(E,gl3(D.frames),gl.LINES);
+	const M=matrix(),W=cv.clientWidth,H=cv.clientHeight;
+	layout.cameras.forEach((q,i)=>{
+		lines(frustum(q,i===cctvSel?4:2,layout.tanX,layout.tanY),gl3(i===cctvSel?D.cctv:D.cctvOff),gl.LINES);
+		const c=[0,1,3].map(r=>M[r]*q[0]+M[4+r]*q[1]+M[8+r]*(q[2]+.35)+M[12+r]),b=$('labels').children[i];
+		b.hidden=c[2]<=0;b.style.transform=`translate(${(c[0]/c[2]+1)*W/2}px,${(1-c[1]/c[2])*H/2}px) translate(-50%,-100%)`;
+	});
 }
 $('over').onclick=e=>{
-  e.currentTarget.blur();overview=!overview;document.body.classList.toggle('over',overview);e.currentTarget.classList.toggle('on',overview);
-  $('labels').hidden=!overview;$('cctv').hidden=!overview||!layout||!layout.cameras.length;$('help').hidden=overview;
-  follow=!overview;$('follow').classList.toggle('on',follow);
-  if(overview&&layout){const w=layout.walls;cam3.t=[(w[0]+w[2])/2,(w[1]+w[3])/2,0];cam3.az=-Math.PI/2-.5;cam3.el=.85;cam3.dist=.95*Math.hypot(w[2]-w[0],w[3]-w[1])}
-  else cam3.dist=14;
+	e.currentTarget.blur();overview=!overview;document.body.classList.toggle('over',overview);e.currentTarget.classList.toggle('on',overview);
+	$('labels').hidden=!overview;$('cctv').hidden=!overview||!layout||!layout.cameras.length;$('help').hidden=overview;
+	follow=!overview;$('follow').classList.toggle('on',follow);
+	if(overview&&layout){const w=layout.walls;cam3.t=[(w[0]+w[2])/2,(w[1]+w[3])/2,0];cam3.az=-Math.PI/2-.5;cam3.el=.85;cam3.dist=.95*Math.hypot(w[2]-w[0],w[3]-w[1])}
+	else cam3.dist=14;
 };
 (function watch(){
-  if(!overview||!layout||!layout.cameras.length)return setTimeout(watch,200);
-  const im=new Image();im.onload=()=>{$('cctvImg').src=im.src;setTimeout(watch,250)};im.onerror=()=>setTimeout(watch,1000);
-  im.src=`/cctv.jpg?i=${cctvSel}&t=${performance.now()}`;
+	if(!overview||!layout||!layout.cameras.length)return setTimeout(watch,200);
+	const im=new Image();im.onload=()=>{$('cctvImg').src=im.src;setTimeout(watch,250)};im.onerror=()=>setTimeout(watch,1000);
+	im.src=`/cctv.jpg?i=${cctvSel}&t=${performance.now()}`;
 })();
 loadLayout().catch(()=>setTimeout(()=>location.reload(),2000));
 let drag=null;

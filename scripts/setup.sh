@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Installs everything after cloning. Safe to run again: it only adds what is missing.
+# Installs everything after cloning. Safe to run again.
 #   bash scripts/setup.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 VENV=build/vision-venv
 
 if [[ "$(uname)" == Darwin && -z "${SKIP_BREW:-}" ]]; then
-  xcode-select -p >/dev/null 2>&1 || { echo "Apple's compiler is missing. Run: xcode-select --install"; exit 1; }
-  command -v brew >/dev/null || { echo "Homebrew is missing. Install it from https://brew.sh"; exit 1; }
-  echo "programs (Brewfile)"
-  brew bundle --no-upgrade --file Brewfile
+	xcode-select -p >/dev/null 2>&1 || { echo "Apple's compiler is missing. Run: xcode-select --install"; exit 1; }
+	command -v brew >/dev/null || { echo "Homebrew is missing. Install it from https://brew.sh"; exit 1; }
+	echo "programs (Brewfile)"
+	brew bundle --no-upgrade --file Brewfile
 fi
 missing=""
 for p in ffmpeg cmake ninja conan; do command -v $p >/dev/null || missing="$missing $p"; done

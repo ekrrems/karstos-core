@@ -1,0 +1,10 @@
+# Tabs everywhere, shown 4 wide. YAML and Markdown need spaces.
+root = true
+
+[*]
+indent_style = tab
+indent_size = 4
+
+[*.{yml,yaml,md}]
+indent_style = space
+indent_size = 2
