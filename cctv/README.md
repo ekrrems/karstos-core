@@ -62,17 +62,19 @@ The file needs the columns `location` and `occupied` (yes or no); `article` and 
 
 ## Speed
 
-Per camera picture with people in it, on an Apple M4, processor only (`benchmark.py`):
+Per camera picture (1920x1080) with people in it, on an Apple M4, processor only:
 
 | Step | Time |
 |---|---|
-| find people: whole picture and 6 enlarged parts | 0.85 s (whole picture only: 0.12 s, misses people far away) |
-| shapes with SAM 2.1 | 0.66 s |
+| find people, whole picture and 6 enlarged parts | 0.82 s |
+| cut out shapes with SAM 2.1 | 0.65 s |
 | blur | 0.04 s |
-| **together** | **about 1.6 s** |
+| **together** | **1.5 s** |
 | full or empty, per location, only needed now and then | 0.05 s |
 
-Four cameras at five pictures per second would need 20 pictures per second; this does 0.6. So it works on recordings, not live.
+Four cameras at five pictures per second would need 20 pictures per second; this does 0.7. So it works on recordings, not live. The models do not use a graphics card yet.
+
+To compare computers, run `build/vision-venv/bin/python cctv/benchmark.py --name <computer>` on each, collect the files in `benchmarks/`, then run it with `--compare`.
 
 ## What it does not do
 

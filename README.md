@@ -124,6 +124,18 @@ Autopilot on three layouts (2 aisles, 6 bays, 3 levels; `--headless`), each endi
 
 Demo video: NVIDIA PhysicalAI-SmartSpaces, CC BY 4.0, modified.
 
+## Speed
+
+Measured on an Apple M4 with 10 cores (`benchmarks/macbook-m4.json`), processor only:
+
+| Job | One frame | Frames per second |
+|---|---|---|
+| Phone walk, live map (640x480 keyframe) | 92 ms, slowest 533 ms | about 11 |
+| Recording to map, 260 frames in 17 s | 66 ms | about 15 |
+| Fixed camera, people blurred (1920x1080) | 1516 ms | 0.7 |
+
+Measure another computer with `cctv/benchmark.py --name <computer>`, compare with `--compare`.
+
 ## Dataset format (the Karstos frame format)
 
 ```
@@ -159,7 +171,7 @@ scripts/           build, lock, brew build, demo, live simulator, video -> datas
 
 ## License
 
-Proprietary, all rights reserved: see [LICENSE](LICENSE). Third-party parts keep their own licenses: see [THIRD_PARTY.md](THIRD_PARTY.md).
+Not open source. You may read the code; using it needs a paid license: see [LICENSE](LICENSE). Third-party parts keep their own licenses: see [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ### Dependencies of the C++ core
 
