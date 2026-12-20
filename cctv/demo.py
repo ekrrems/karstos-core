@@ -191,7 +191,7 @@ def writer(path, w, h, quality, *more):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
-    ap.add_argument("--gif", nargs=2, type=float, default=[30, 44], metavar=("FROM", "TO"), help="seconds")
+    ap.add_argument("--gif", nargs=2, type=float, default=[2, 14], metavar=("FROM", "TO"), help="seconds")
     a = ap.parse_args()
     out = Path(a.out)
     s = Scene(out)

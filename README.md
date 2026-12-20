@@ -7,7 +7,13 @@ Karstos turns ordinary camera pictures into a live overview of a warehouse: wher
 1. **[Real warehouse](#1-real-warehouse):** a dashboard from the fixed cameras a warehouse already has, shown on real video.
 2. **[Phone simulation](#2-phone-simulation):** walk a virtual phone through a simulated warehouse and watch the 3D map grow.
 
-**See it without installing anything:** download [`docs/index.html`](docs/index.html) and open it in a browser. It is the whole dashboard in one file, playing a recorded clip.
+**Try it yourself, nothing to install:** open [`docs/index.html`](docs/index.html), click "Download raw file" and open the file in a browser. It is the whole dashboard in one file, playing a recorded one-minute clip:
+
+- drag the bar at the bottom to any moment; the forklift arrives at 00:34
+- select a camera to enlarge it, or turn the 3D model
+- search for `forklift`, `aisle 4` or a shelf place such as `2-L-F3`
+
+The forklift's outline is still rough in some moments.
 
 *Demo video: NVIDIA PhysicalAI-SmartSpaces, CC BY 4.0, modified. People are blurred.*
 
