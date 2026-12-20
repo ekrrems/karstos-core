@@ -456,8 +456,9 @@ def main():
 		links = json.loads(str(np.load(out / "cache" / f"flow_{c['id']}.npz")["links"]))
 		people += [k for k in people_in_camera(links, cam, Calibration(sensor)) if not drives(k, found)]
 	people = [stay(k, n) for k in follow(people)]
-	if len(cars) > 1:
-		raise SystemExit("more than one moving vehicle: cut_out() handles only one so far")
+	if len(cars) > 1:  # cut_out() follows one vehicle so far: the one seen longest
+		print(f"{len(cars)} moving vehicles found, only the one seen longest is outlined and shown")
+		cars = [max(cars, key=lambda c: len(c["path"]))]
 	for c in cars:
 		with ProcessPoolExecutor(4) as pool:
 			done = list(pool.map(cut_out, [(*j, c["path"], c["start"], people) for j in jobs]))

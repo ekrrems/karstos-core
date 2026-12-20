@@ -44,6 +44,24 @@ The first run downloads 1.1 GB of videos and AI models and takes about 30 minute
 
 How it works, what it cannot do yet, and measured results: [cctv/README.md](cctv/README.md).
 
+### Other warehouses
+
+```bash
+bash scripts/test_clips.sh                  # four more sites, one minute each, about 650 MB
+bash scripts/test_clips.sh Warehouse_017    # only one: Warehouse_017, Warehouse_022, Warehouse_012 or Warehouse_027
+bash scripts/test_clips.sh --delete         # removes the clips and results again
+```
+
+Runs the same steps on an open loading dock, narrow aisles, a crowded hall and a second real site, opens one dashboard per site and prints how well people and vehicles were found. The simulated sites come with the true position of everybody, so the errors are measured, not guessed. Nothing is drawn by hand for these sites: racks, aisles and shelf places are found automatically (see below). About 45 minutes per site; the results stay in `out/test_clips/`.
+
+### Racks found automatically
+
+```bash
+FIND=1 bash scripts/run_cctv.sh    # the same warehouse, ignoring the hand-drawn plan: out/cctv/warehouse_026_found
+```
+
+Where people walked there is floor. From their feet the floor is grown over each camera's people-free picture, and the calibration places every floor pixel exactly on the floor plan. Straight free corridors become aisles, the blocks beside them racks, and each rack front is split into shelf places. On Warehouse_026 this finds all four racks within 0.1 to 1 m of the hand-measured ones, and 40 shelf places instead of the 43 drawn by hand. Shelf heights and bay widths are assumed. Wrong racks are corrected by writing the plan into `cctv/sites/<site>.json`, which always wins.
+
 ## 2. Phone simulation
 
 ![live simulator](docs/live.png)

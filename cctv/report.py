@@ -86,7 +86,7 @@ def visits(plan, start, path, rate, shortest=0.6):
 			out[-1][2] = b
 		else:
 			out.append([name, a, b])
-	return [{"aisle": n or "outside the aisles", "from": round((start + a) / rate, 1), "to": round((start + b) / rate, 1)} for n, a, b in out]
+	return [{"aisle": n or ("outside the aisles" if plan["aisles"] else "in view"), "from": round((start + a) / rate, 1), "to": round((start + b) / rate, 1)} for n, a, b in out]
 
 
 def main():

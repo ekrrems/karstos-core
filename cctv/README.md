@@ -33,7 +33,52 @@ Results in `out/cctv/<site>/`:
 
 `export_page.py` packs the finished dashboard into one HTML file for sharing (`docs/index.html`).
 
-`sites/<site>.json` holds the rough outline of each location per camera, drawn by hand once. `plan` holds racks, aisles and the width a vehicle needs, in meters. `blocked` marks what a camera cannot see; `privacy_zones` are always blurred strongly.
+`sites/<site>.json` holds the rough outline of each location per camera, drawn by hand once. `plan` holds racks, aisles and the width a vehicle needs, in meters, also measured by hand. `blocked` marks what a camera cannot see; `privacy_zones` are always blurred strongly. Without them, `layout.py` finds racks, aisles and shelf places itself (`FIND=1 bash scripts/run_cctv.sh` does this for Warehouse_026, ignoring its hand-drawn plan).
+
+## Racks found automatically (`layout.py`)
+
+1. **Floor in each picture:** where people stood there is floor. From their feet, the floor is grown over the people-free still until the color changes (`TOL`; larger steps leak into the lowest shelves).
+2. **Free floor on the plan:** the calibration says where each floor pixel lies, exactly, without estimated depth.
+3. **Aisles:** free floor that belongs to a straight run of at least 4 m and is at least 1.2 m wide.
+4. **Racks:** beside the long sides of an aisle, the blocked floor up to the next free floor behind it, at most 2.5 m deep and at least two bays long.
+5. **Shelf places:** each rack front a camera looks at, split into bays (2.5 m) and levels (shelves assumed at 1.6 and 3.1 m), unless another rack is in the way. They are judged like hand-drawn places.
+
+On Warehouse_026, compared with the hand-measured plan:
+
+| | Found | By hand |
+|---|---|---|
+| North-west rack | x −13.3 to −8.4, y −0.1 to 2.4 m | x −13.4 to −8.4, y −0.1 to 2.35 m |
+| North-east rack | x −5.1 to 0.4, y 0.2 to 2.7 m | x −5.4 to −0.6, y 0.25 to 2.35 m |
+| South-west rack | x −13.3 to −7.7, y −5.1 to −2.6 m | x −12.9 to −8.2, y −4.75 to −2.6 m |
+| South-east rack | x −4.6 to 0.4, y −4.7 to −2.2 m | x −5.1 to −0.4, y −4.72 to −2.5 m |
+| North-south aisle | x −7.7 to −5.1 m | x −8.2 to −5.2 m |
+| East-west aisle | y −2.0 to −0.2 m | y −2.5 to 0.0 m |
+
+It also finds a short corridor south of the south-east rack that the hand plan leaves out. Limits: it needs people walking in the aisles, it assumes racks along the plan's axes, shelf heights and bays are guesses, and floor places (pallets standing in an aisle) are not found yet, so there are no aisle alerts on found plans. Without a floor estimate from bare floor marked by hand, the floor height is right to about 4 to 7 cm instead of 3.
+
+## Other sites
+
+```bash
+bash scripts/test_clips.sh                     # all four; or name one, e.g. Warehouse_017
+build/vision-venv/bin/python cctv/test_clips.py --score    # print the scores again
+bash scripts/test_clips.sh --delete            # remove the clips and results
+```
+
+`test_clips.py` downloads the first minute of four more sites from the same dataset, runs all eight steps and writes a dashboard to `out/test_clips/<site>/index.html`. The three simulated sites come with the true position of every person and vehicle. It then measures:
+
+- **found / wrong dots:** share of the true people that have a dot within 1 m, and share of dots with nobody there. A person sitting on a vehicle is its driver and belongs to the vehicle, as on the map,
+- **error:** median distance between a dot and the true position,
+- **dot changes person:** how often a dot jumps from one person to another,
+- **jitter and jumps:** how much the outlines change in size without reason,
+- **vehicle error:** distance between the forklift dot and the true moving vehicle.
+
+| Site | What is special |
+|---|---|
+| Warehouse_017 | simulated, open loading dock, a forklift with driver and a walking person, 3 cameras |
+| Warehouse_022 | simulated, narrow aisles between tall racks, 4 cameras |
+| Warehouse_012 | simulated, open and crowded hall, people among walking robots, 4 of its 8 cameras |
+| Warehouse_027 | real, office building with a hall and narrow aisles, many people standing, 7 cameras, no true positions |
+
 
 ## Results on Warehouse_026 (4 cameras, 1 minute)
 
@@ -46,7 +91,7 @@ Results in `out/cctv/<site>/`:
 - **Heat map:** one minute is far too short to say anything about the warehouse. It shows the function.
 - **People:** the number on the map is right for the whole minute (4 people, counted by hand, the driver not included) and never changes; before, it changed 64 times. After second 30, when they walk out of view of the cameras, up to three of them are shown as rings most of the time. This was tuned on this one video, so expect to check it on others. Two people who leave at the same spot may be swapped; the number stays right.
 - **Outlines:** the size of an outline used to change by about 25% from picture to picture without reason; now it is 6% for people and 2% for the forklift. For a moment around second 38, the forklift's outline in camera 2 still includes a box behind it.
-- **Forklift:** one at a time. More than one moving vehicle stops with a message.
+- **Forklift:** one at a time. With more than one moving vehicle, only the one seen longest is outlined and shown.
 
 The limits between full and empty were set on this same site. Expect to check them again for another warehouse.
 
@@ -77,7 +122,7 @@ Per camera picture (1920x1080) with people in it, on an Apple M4, processor only
 | **together** | **1.5 s** |
 | full or empty, per location, only needed now and then | 0.05 s |
 
-Four cameras at five pictures per second would need 20 pictures per second; this does 0.7. So it works on recordings, not live. The models do not use a graphics card yet.
+Four cameras at five pictures per second would need 20 pictures per second; this does 0.7. So it works on recordings, not live: a one-minute clip with three cameras takes about 45 minutes. The models do not use a graphics card yet. The way to live speed: cut out shapes about once per second and let the optical flow carry them in between, search fewer enlarged parts, and run the models on the graphics chip (CoreML on a Mac, CUDA on NVIDIA).
 
 To compare computers, run `build/vision-venv/bin/python cctv/benchmark.py --name <computer>` on each, collect the files in `benchmarks/`, then run it with `--compare`.
 

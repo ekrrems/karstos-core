@@ -53,7 +53,8 @@ class Scene:
 		t = json.loads((out / "tracks.json").read_text())
 		self.rate, self.people, self.cars = t["looks_per_second"], t["people"], t["vehicles"]
 		self.outlines = [np.load(p)["outlines"] for p in sorted((out / "cache").glob("flow_*.npz"))]
-		self.car_shapes = [dict(np.load(p)) for p in sorted((out / "cache").glob("vehicles_*.npz"))]
+		none = {"first": 0, "vehicle": np.zeros((0, 0), np.uint8), "people": np.zeros((0, 0), np.uint8)}
+		self.car_shapes = [dict(np.load(p)) if p.exists() else none for p in (out / "cache" / f"vehicles_{c['number']}.npz" for c in self.result["cameras"])]
 		self.step = 6  # video frames per look
 		self.plan = self.draw_plan()
 
@@ -143,7 +144,7 @@ class Scene:
 			return None
 		return cv2.resize(np.unpackbits(frames[i]).reshape(540, 960).astype(np.float32), (w, h), interpolation=cv2.INTER_LINEAR) > 0.5
 
-	def camera_panel(self, n, frame, t, size=TILE, name=True):
+	def camera_panel(self, n, frame, t, size, name=True):
 		cam = self.result["cameras"][n]
 		h, w = frame.shape[:2]
 		i, v = min(round(t * self.step), len(self.outlines[n]) - 1), self.car_shapes[n]
@@ -200,6 +201,11 @@ def main():
 	live = [writer(p, *LIVE, 26, "-g", str(FPS)) for p in targets]
 	n = 0
 	status = [l["status"] for c in s.result["cameras"] for l in c["locations"] if l["kind"] == "rack"]
+	count = len(caps)
+	cols = 2 if count <= 4 else 3  # cameras next to the floor plan
+	rows = -(-count // cols)
+	tile = (int((2 * TILE[0] + 4 - 4 * (cols - 1)) / cols), int(min((2 * TILE[1] + 4 - 4 * (rows - 1)) / rows, 9 / 16 * (2 * TILE[0] + 4 - 4 * (cols - 1)) / cols)))
+	words = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight"}
 	while True:
 		frames = [c.read() for c in caps]
 		if not all(ok for ok, _ in frames):
@@ -207,8 +213,8 @@ def main():
 		t = n / FPS * s.rate
 		img = np.full((H, W, 3), INK, np.uint8)
 		for i, (_, f) in enumerate(frames):
-			x, y = (i % 2) * (TILE[0] + 4), HEAD + (i // 2) * (TILE[1] + 4)
-			img[y:y + TILE[1], x:x + TILE[0]] = s.camera_panel(i, f, t)
+			x, y = (i % cols) * (tile[0] + 4), HEAD + (i // cols) * (tile[1] + 4)
+			img[y:y + tile[1], x:x + tile[0]] = s.camera_panel(i, f, t, tile)
 			live[i].stdin.write(s.camera_panel(i, f, t, LIVE, False).tobytes())
 		panel, people, cars = s.map_panel(t)
 		x = 2 * TILE[0] + 8
@@ -217,10 +223,11 @@ def main():
 		text(img, "Karstos Robotics", (82, 46), 30, PAPER, 700)
 		counts = f"{people} {'person' if people == 1 else 'people'} in view" + (f"    {s.car_name(t) or 'Forklift'}" if cars else "")
 		text(img, counts, (560, 46), 26, PAPER, 600)
-		text(img, f"{status.count('full')} of {len(status)} shelf places full", (1080, 46), 26, PAPER, 600)
+		if status:
+			text(img, f"{status.count('full')} of {len(status)} shelf places full", (1080, 46), 26, PAPER, 600)
 		text(img, f"{n / FPS:04.1f} s", (W - 110, 46), 26, PAPER, 600)
 		y = H - 24
-		text(img, "One floor plan from four fixed cameras. People are blurred and counted, never identified.", (16, y), 18, PAPER)
+		text(img, f"One floor plan from {words.get(count, count)} fixed cameras. People are blurred and counted, never identified.", (16, y), 18, PAPER)
 		credit = "Video: NVIDIA PhysicalAI-SmartSpaces, CC BY 4.0, modified"
 		(_, _, w, _) = cv2.getTextSize((0, 0), credit, (0, 0), FONT, 16, 500)
 		text(img, credit, (W - w - 16, y), 16, PAPER)
